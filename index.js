@@ -19,10 +19,25 @@
  * 历史：扫 `today/` 里所有 `<日期>.json`，只留比今天早、且真有卡的日期，倒序
  * 最多 `HISTORY_LIMIT` 天。没卡的日子整块不出现，右栏也就不画那个分区头。
  *
+ * 2026-11-23 起多一条链路：**个人助手**（`job.js` + `sources.js`）。它按配置定时
+ * 扫六路只读数据源，写 `$DSH_HOME/daily/<日期>.json`；同一份响应里的 `brief`
+ * 字段把它交给右栏。`today/` 仍只归 worker 写，两个目录不互相覆盖。
+ *
+ * 2026-11-26 起多一条只读月视图：`GET /days?month=YYYY-MM` 把 `today/` 与 `daily/`
+ * 两个目录里该月的日子折成逐日计数与存在性（不带正文），给月历点标记用；选中某日
+ * 仍走 `/today?date=`。
+ *
  * 路由与校验照 `dsh-superagent-reset` 的既有写法：只认本机 host、非 GET 要求同源、
  * 再过一道 `connection.requestRejection`。
  * @module dsh-daily
  */
+
+import { createJob, startDailyJob, localDate, readBrief, readConfig, writeConfig } from './job.js'
+import { runBriefingWorker } from './briefing-worker.js'
+import { createUserInsight, editUserInsight, readUserInsight } from './user-insight.js'
+import { bindUserInsightTool } from './user-insight-tool.js'
+import { collect } from './sources.js'
+import { createBackgroundSearch } from './background-search.js'
 
 /** Cordis 插件名。 */
 export const name = 'dsh-daily'
@@ -52,6 +67,8 @@ const MAX_NODE_DEPTH = 6
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/
 const DAY_FILE = /^(\d{4}-\d{2}-\d{2})\.json$/
+/** 月视图只认 `YYYY-MM`：月份本身也是路径前缀，先正则卡住再拼目录。 */
+const MONTH = /^\d{4}-(?:0[1-9]|1[0-2])$/
 
 function send(res, status, value) {
   res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' })
@@ -94,6 +111,79 @@ async function readSmall(file) {
   } catch {
     return null
   }
+}
+
+/**
+ * 读请求体（只给 PUT/POST 用）。上限 64 KB：配置是一张小表，多出来的都不是配置。
+ * 测试里的假请求没有流接口，直接给空串——调用方按「空 body」处理。
+ * @param {object} req Node 请求。
+ * @param {number} [limit] 字节上限。
+ * @returns {Promise<string>}
+ */
+function readBody(req, limit = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    if (typeof req.on !== 'function') {
+      resolve('')
+      return
+    }
+    let size = 0
+    const chunks = []
+    req.on('data', (chunk) => {
+      size += chunk.length
+      if (size > limit) {
+        reject(new Error('请求体太大'))
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')))
+    req.on('error', reject)
+  })
+}
+
+/**
+ * 面板上的只读记忆块：卡片条数、最近一次 recap、自动召回开关。
+ * 三处都是别的插件的文件——**只读、不写、拿不到就 null**，不猜默认值。
+ * @param {string} root `$DSH_HOME`。
+ */
+async function memorySummary(root) {
+  const { join } = await import('node:path')
+  const summary = { cards: null, cardUpdatedAt: null, lastRecapAt: null, recallInjectionEnabled: null }
+  const card = await readSmall(join(root, 'memory', 'data', 'memory-card.json'))
+  if (card !== null) {
+    try {
+      const parsed = JSON.parse(card)
+      summary.cards = Array.isArray(parsed?.records) ? parsed.records.length : null
+      summary.cardUpdatedAt = typeof parsed?.updatedAt === 'string' ? parsed.updatedAt : null
+    } catch {
+      /* 坏的记忆卡不该让面板打不开。 */
+    }
+  }
+  const recaps = await readSmall(join(root, 'actmem-recap', 'recaps.jsonl'))
+  if (recaps !== null) {
+    const lines = recaps.split(/\r?\n/).filter((line) => line.trim() !== '')
+    for (let index = lines.length - 1; index >= 0; index -= 1) {
+      try {
+        const entry = JSON.parse(lines[index])
+        if (typeof entry?.at === 'string') {
+          summary.lastRecapAt = entry.at
+          break
+        }
+      } catch {
+        /* 最后一两行可能是写一半的，往前找。 */
+      }
+    }
+  }
+  const mempalace = await readSmall(join(root, 'mempalace', 'config.json'))
+  if (mempalace !== null) {
+    try {
+      const parsed = JSON.parse(mempalace)
+      if (typeof parsed?.recallInjectionEnabled === 'boolean') summary.recallInjectionEnabled = parsed.recallInjectionEnabled
+    } catch {
+      /* 同上：读不到就 null，别替它编一个默认值。 */
+    }
+  }
+  return summary
 }
 
 /**
@@ -225,13 +315,113 @@ async function listHistory(root, today) {
 }
 
 /**
- * 挂上「今天的界面」接口。
+ * 月视图：`today/` 与 `daily/` 两个目录里该月的日期，逐日只给计数与存在性。
+ *
+ * 一个日期出现在任一侧就算一天（有卡没简报、有简报没卡都是真实的一天）。
+ * `brief` 是「那天有没有能交给右栏的产物」，不是「有没有文件」——坏文件洗不出来
+ * 就是 false，和 `/today` 的 brief 是同一把尺子。正文一律不出去：月视图只画点，
+ * 要看内容走 `/today?date=`。
+ * @param {string} month `YYYY-MM`，调用方已用 `MONTH` 卡过。
+ * @returns {Promise<{date: string, cards: number, attention: number, digest: number, brief: boolean, warn: number}[]>}
+ */
+async function listDays(root, month) {
+  const { readdir } = await import('node:fs/promises')
+  const { join } = await import('node:path')
+  const prefix = month + '-'
+  const dates = new Set()
+  for (const dir of [TODAY_DIR, 'daily']) {
+    let names
+    try {
+      names = await readdir(join(root, dir))
+    } catch {
+      continue /* 目录还没有：那个目录这一个月就是空，不是错误。 */
+    }
+    for (const name of names) {
+      const match = DAY_FILE.exec(name)
+      if (match === null || !match[1].startsWith(prefix)) continue
+      dates.add(match[1])
+    }
+  }
+  /* 零填充日期串排序就是日历序；一天两个小文件并发读，一个月最多三十来天。 */
+  return await Promise.all([...dates].sort().map(async (date) => {
+    const [cards, brief] = await Promise.all([readCards(root, date), readBrief(root, date)])
+    return {
+      date,
+      cards: cards.length,
+      attention: brief?.attention.length ?? 0,
+      digest: brief?.digest.length ?? 0,
+      brief: brief !== null,
+      warn: brief?.warnings.length ?? 0,
+    }
+  }))
+}
+
+/**
+ * 挂上「今天的界面」接口与个人助手作业。
  * @param ctx - Cordis 上下文。
  */
 export function apply(ctx) {
   const logger = ctx.logger('daily')
   ctx.inject(['webServer', 'connection'], scope => {
-    scope.effect(() => scope.get('webServer').register({
+    const server = scope.get('webServer')
+    /* 作业只读六源、只写自己的两个目录；origin 用来向宿主自己问 person 工单。 */
+    const search = createBackgroundSearch(scope)
+    const job = createJob({
+      root: () => home(),
+      sources: { collect },
+      hasPersonalSources: () => typeof scope.get('googleBriefing')?.availability === 'function',
+      worker: input => runBriefingWorker({
+        ...input, search, google: scope.get('googleBriefing'),
+        /* 只读偏好投影的输入：有效洞察与被否定的观察（同一份文件）。 */
+        insight: () => readUserInsight(home()),
+        selection: scope.get('agentDefaultModel')?.currentSelection?.(),
+        stream: request => scope.get('llm').stream(request),
+      }),
+      origin: () => {
+        try {
+          return typeof server?.getOrigin === 'function' ? server.getOrigin() : null
+        } catch {
+          return null
+        }
+      },
+      log: (message) => logger.info(message),
+      warn: (message) => logger.warn(message),
+    })
+    const insight = createUserInsight({
+      root: () => home(), readConfig,
+      ready: () => scope.get('laputaOnboarding')?.ready?.() ?? true,
+      workspaces: () => scope.get('workspaceRegistry')?.list?.() ?? [],
+      google: () => scope.get('googleUserInsight'),
+      edit: (evidence, signal) => editUserInsight(evidence, signal,
+        scope.get('agentDefaultModel')?.currentSelection?.(), request => scope.get('llm').stream(request)),
+    })
+    let insightTool
+    scope.inject?.(['agents', 'orchestrator'], toolScope => {
+      toolScope.effect(() => {
+        const runtime = toolScope.get('orchestrator')
+        const registration = bindUserInsightTool({
+          ctx: toolScope, agents: toolScope.get('agents'), masterId: () => runtime.masterId,
+          async permitted() {
+            const root = home()
+            if (!root) return false
+            const { config } = await readConfig(root)
+            return config.enabled && config.userInsight.allowMainSession
+          },
+          async run(callerSignal) {
+            const result = await insight.tick({ manual: true, callerSignal })
+            return result.ok ? { ...result, observations: (await insight.status())?.items ?? [] } : result
+          },
+        })
+        insightTool = registration
+        return () => { if (insightTool === registration) insightTool = undefined; registration.dispose() }
+      }, 'daily: Superagent main insight tool')
+    })
+    startDailyJob(ctx, { async tick() {
+      await Promise.all([job.tick(), insight.tick()])
+    } })
+    scope.effect(() => () => insight.cancel(), 'daily: user insight cancellation')
+
+    scope.effect(() => server.register({
       kind: 'prefix',
       path: API_PREFIX,
       handler: async (req, res) => {
@@ -253,14 +443,109 @@ export function apply(ctx) {
             const date = String(url.searchParams.get('date') ?? '')
             if (!DATE.test(date)) return failure(res, 400, 'date 要写成 YYYY-MM-DD')
             /* 三个都在同一天目录里读，互不阻塞；没有内容就是空，不当成错误刷日志。 */
-            const [cards, html, history] = await Promise.all([
+            const [cards, html, history, brief, status] = await Promise.all([
               readCards(root, date),
               readToday(root, date),
               listHistory(root, date),
+              readBrief(root, date),
+              job.status(),
             ])
-            send(res, 200, { ok: true, date, cards, html, history })
+            const digestDate = status.digest?.lastDigestAt
+              ? localDate(status.digest.lastDigestAt, (await readConfig(root)).config.timeZone)
+              : null
+            const lastDigest = digestDate && digestDate < date && !brief?.digestRanAt
+              ? await readBrief(root, digestDate) : null
+            const digest = lastDigest?.digestRanAt
+              ? { digest: lastDigest.digest, digestRanAt: lastDigest.digestRanAt }
+              : {}
+            send(res, 200, { ok: true, date, cards, html, history,
+              brief: brief || lastDigest || status.digest?.lastError
+                ? { ...brief, ...digest, digestError: status.digest?.attemptDate === date ? status.digest.lastError : null }
+                : null,
+            })
             return
           }
+
+          if (url.pathname === `${API_PREFIX}/days` && req.method === 'GET') {
+            const month = String(url.searchParams.get('month') ?? '')
+            if (!MONTH.test(month)) return failure(res, 400, 'month 要写成 YYYY-MM')
+            send(res, 200, { ok: true, month, days: await listDays(root, month) })
+            return
+          }
+
+          if (url.pathname === `${API_PREFIX}/config` && req.method === 'GET') {
+            const { config, problems, present } = await readConfig(root)
+            send(res, 200, { ok: true, config, problems, present })
+            return
+          }
+
+          if (url.pathname === `${API_PREFIX}/config` && req.method === 'PUT') {
+            let parsed
+            try {
+              parsed = JSON.parse(await readBody(req))
+            } catch (error) {
+              return failure(res, 400, `配置不是合法 JSON：${error?.message ?? error}`)
+            }
+            const saved = await insight.configure(() => writeConfig(root, parsed))
+            if (!saved.ok) return send(res, 400, { ok: false, problems: saved.problems, config: saved.config })
+            logger.info('个人助手配置已保存，下次扫描生效')
+            await insightTool?.refresh().catch(() => logger.warn('了解用户工具暂时无法更新'))
+            void insight.tick()
+            send(res, 200, { ok: true, config: saved.config, problems: [] })
+            return
+          }
+
+          if (url.pathname === `${API_PREFIX}/status` && req.method === 'GET') {
+            const [status, memory, userInsight] = await Promise.all([job.status(), memorySummary(root), insight.status()])
+            send(res, 200, { ok: true, status: { ...status, userInsight: {
+              ...userInsight, mainSessionToolVisible: insightTool?.visible() ?? false,
+            } }, memory })
+            return
+          }
+
+          if (url.pathname === API_PREFIX + '/user-insight/dismiss' && req.method === 'POST') {
+            let id
+            try { id = JSON.parse(await readBody(req))?.id }
+            catch { return failure(res, 400, '请求体不是合法 JSON') }
+            if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) return failure(res, 400, '无效的观察编号')
+            if (!await insight.dismiss(id)) return failure(res, 404, '观察已不存在')
+            return send(res, 200, { ok: true })
+          }
+
+          if (url.pathname === API_PREFIX + '/run' && req.method === 'POST') {
+            let kind = 'scan'
+            const body = await readBody(req)
+            if (body.trim() !== '') {
+              try {
+                const parsed = JSON.parse(body)
+                if (typeof parsed?.kind === 'string') kind = parsed.kind
+              } catch {
+                return failure(res, 400, '请求体不是合法 JSON')
+              }
+            }
+            if (kind === 'digest') {
+              const result = await job.digest({ force: true })
+              if (!result.ok) {
+                const message = result.message ?? (result.skipped === 'no-topics' ? '请先连接 Google 或保存兴趣主题' : '暂时无法生成简报')
+                return send(res, 200, { ok: false, skipped: result.skipped, message })
+              }
+              return send(res, 200, {
+                ok: true, digest: result.brief.digest.length,
+                attention: result.brief.workerAttention?.length ?? 0, warnings: result.brief.workerWarnings?.length ?? 0,
+              })
+            }
+            if (kind !== 'scan') return failure(res, 400, `不认识的 kind：${kind}`)
+            const result = await job.scan({ force: true, trigger: 'manual' })
+            if (result.ok !== true) return send(res, 200, { ok: false, skipped: result.skipped ?? 'unknown' })
+            send(res, 200, {
+              ok: true,
+              ranAt: result.brief.ranAt,
+              attention: result.brief.attention.length,
+              warnings: result.brief.warnings.length,
+            })
+            return
+          }
+
           failure(res, 404, '没有这个操作')
         } catch (error) {
           logger.warn(`daily api failed: ${error?.message ?? error}`)
