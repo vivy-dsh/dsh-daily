@@ -190,7 +190,9 @@ const APP_CSS = `
    这一族在文件后面另有完整定义，这里不再重复一份带底带边的版本。 */
 .dl-composer{flex:none;padding:10px 20px 16px}
 .dl-composer-pill{display:flex;align-items:flex-end;gap:8px;padding:8px 8px 8px 14px;border-radius:14px;background:var(--dl-paper);border:1px solid var(--dl-rule);box-shadow:var(--dl-shadow-sm)}
-.dl-composer-pill:focus-within{border-color:var(--dl-accent);box-shadow:0 0 0 3px rgb(201 100 66/.14)}
+/* 聚焦指示由 .dl .composer-box:focus-within 那套 token（focus-border / focus-ring）
+   承担，textarea 自己不再画 outline；.dl-composer-pill 这一族是历史样式，
+   当前界面不渲染它，无需在这里另加一份聚焦规则。 */
 .dl-input{flex:1;min-width:0;border:0;background:transparent;font:inherit;font-size:14px;color:var(--dl-ink);outline:none;padding:5px 0 3px}
 .dl-input::placeholder{color:var(--dl-ink-3)}
 .dl-send{flex:none;width:30px;height:30px;border-radius:9px;border:0;background:var(--dl-ink);color:var(--dl-accent-on);display:grid;place-items:center;cursor:pointer}
@@ -8106,6 +8108,41 @@ function dayHeading(date, now) {
   return Number(match[1]) === day.getFullYear() ? head : match[1] + ' 年 ' + head;
 }
 
+/**
+ * 一天 → spec 节点：日期分区头 + 每张卡（标题 + 可选正文 + 可选 nodes）。日期不进卡里。
+ *
+ * 卡内顺序固定为 title（card 的标题）、body（小字）、nodes（worker 写的 genui
+ * 节点，原样交给 renderSpec）。没有 nodes 的旧卡就是「标题 + 正文」两行，行为不变。
+ *
+ * 这一版右栏改成手写 DOM 之后不再经过它渲染，但**契约没变**：它是「一张卡怎么排」
+ * 的唯一文字化定义，`tests/daily-client.test.mjs` 按它断言（卡里不写日期、半张卡不画、
+ * nodes 原样保留）。留着它比留一段注释更可靠——改排布却忘了改契约时，测试会红。
+ */
+function daySection(day, now) {
+  const nodes = [{ type: 'divider', label: dayHeading(day.date, now) }];
+  const cards = Array.isArray(day.cards) ? day.cards : [];
+  for (const item of cards) {
+    const row = item !== null && typeof item === 'object' ? item : {};
+    const title = typeof row.title === 'string' ? row.title.trim() : '';
+    const body = typeof row.body === 'string' ? row.body.trim() : '';
+    const extra = Array.isArray(row.nodes) ? row.nodes : [];
+    if (title === '' || (body === '' && extra.length === 0)) continue; /* 半张卡不画 */
+    const items = [];
+    if (body !== '') items.push(t(body, 'body'));
+    for (const node of extra) items.push(node);
+    nodes.push({ type: 'card', title, items });
+  }
+  return nodes;
+}
+
+/** 整页 spec：今天一块（没卡就一句空态）+ 历史倒序往下；没卡的日子不画分区头。 */
+function todaySpec(data, now) {
+  const items = daySection(data, now);
+  if (data.cards.length === 0) items.push({ type: 'text', size: 'muted', content: TODAY_EMPTY_TEXT });
+  for (const day of data.history) items.push.apply(items, daySection(day, now));
+  return { items };
+}
+
 /* ── 个人助手 · 追溯页：一条记录是怎么来的、怎么执行的 ───────────────────────
 
    数据 `GET /dsh-assistant/api/trace?type=goal|schedule|whisper|ticket&id=…`（契约 §7）：
@@ -8836,6 +8873,17 @@ function apply(ctx) {
   }, AssistantIcon));
 }
 
-    return { apply, inject, name: 'dsh-daily' };
+    /* 测试探针：这些是纯函数，导出它们不改运行时行为，只让 `tests/daily-client.test.mjs`
+       能直接断言「一张卡怎么排、日期写在哪、nodes 留不留」。与 inject/apply 同级的普通
+       字段，宿主不会读它。 */
+    return {
+      apply, inject, name: 'dsh-daily',
+      internals: {
+        foldThread, textBlocks, mainSessionId, splitThread, splitUiFences, FREE_HTML_UI,
+        uiDocument, uiThemeVars, uiPickText, deliverUiPick, setUiPickSink, validateSpec,
+        renderSpec, splitDshUiFences, parseSpecFence, dayHeading, daySection, todaySpec,
+        cardsOf, historyOf, TODAY_EMPTY_TEXT,
+      },
+    };
   },
 });
