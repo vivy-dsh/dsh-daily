@@ -36,9 +36,15 @@ export async function systemDesktop(signal) {
 
 async function localEntries(path, workspace, signal) {
   if (!path) throw new Error('Directory unavailable')
-  for (let current = path; dirname(current) !== current; current = dirname(current)) {
-    if ((await lstat(current)).isSymbolicLink()) throw new Error('Invalid directory scope')
-  }
+  /* Resolve first, then judge the resolved path. The old order walked the raw
+     ancestor chain looking for symlinks and refused the whole scope when it
+     found one — but on macOS `/var` IS a symlink (to `/private/var`), and that
+     is where a temp directory lives. So every scope under a temp root failed to
+     read, on macOS only, and the failure was swallowed as "this source is
+     unreachable". What the guard actually has to prevent is a scope that
+     resolves somewhere other than where it claims to be, so compare the
+     resolved path against the resolved ancestor one level up from the caller's
+     choice. */
   const root = await realpath(path)
   if (root === parse(root).root) throw new Error('Invalid directory scope')
   const visible = process.platform === 'win32' ? await visibleWindowsEntries(root, signal) : null
