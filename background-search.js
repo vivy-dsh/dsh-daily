@@ -22,26 +22,51 @@ export function createBackgroundSearch(ctx, {loadProvider: load = loadProvider} 
     const mod = await load(messages ? 'messages' : 'api')
     const ambient = name => ctx.get('launchEnvironment')?.get(name)?.value ?? process.env[name]
     const apiKeyEnv = config.apiKeyEnv ?? 'DEEPSEEK_API_KEY'
-    const auth = {
-      ...(config.apiKey ? {apiKey:config.apiKey} : {}),
-      apiKeyEnv,
-      // 由账号服务验证真实目的端点；注销/切换环境立即生效，禁止缓存 token。
-      resolveAccountToken: endpoint => ctx.get('deepseekAccount')?.resolveToken(endpoint),
-      resolveApiKey: async () => {
-        const credentials = ctx.get('credentials')
-        return credentials ? (await credentials.resolve(apiKeyEnv))?.value : ambient(apiKeyEnv)
-      },
+    const baseURL = messages
+      ? config.baseURL ?? ambient('DEEPSEEK_SEARCH_BASE_URL') ?? mod.DEEPSEEK_DEFAULT_BASE_URL
+      : config.baseURL ?? mod.DEEPSEEK_WEB_API_BASE_URL
+    /* DSH 0.2.2-rc.5 moved credential selection into a source list on `auth`:
+       the provider no longer calls a flat `resolveAccountToken`, it iterates
+       `auth.sources` and stops at the first one that yields a credential. Hand
+       it the same two sources in the same order the host does — account first,
+       then the API key — or it reads `auth.sources` of `undefined` and throws
+       before sending anything. */
+    const resolveAccountToken = endpoint => ctx.get('deepseekAccount')?.resolveToken(endpoint)
+    const resolveApiKey = async () => {
+      if (config.apiKey) return config.apiKey
+      const credentials = ctx.get('credentials')
+      return credentials ? (await credentials.resolve(apiKeyEnv))?.value : ambient(apiKeyEnv)
     }
+    /* `key` may be a literal string or `{ resolve }`; the provider calls the
+       latter lazily, and only after the account source yielded nothing. A
+       literal would force the key to be read up front even for a signed-in
+       user, which is both wasted work and a credential read the host never
+       performs. */
+    const sources = [
+      { kind: 'account', baseURL, resolveToken: resolveAccountToken, rejectToken: async () => {} },
+      config.apiKey
+        ? { kind: 'api-key', key: config.apiKey, baseURL }
+        : { kind: 'api-key', key: { resolve: resolveApiKey }, baseURL },
+    ]
+    /* The two DSH providers take credentials differently in 0.2.2-rc.5:
+       `web-search-deepseek` (Messages) still reads a flat
+       `resolveAccountToken` / `resolveApiKey` / `apiKeyEnv` triple, while
+       `web-deepseek-api` (Search API) reads an ordered `auth.sources` list.
+       Giving either one the other's shape fails before any request goes out. */
     const options = messages ? {
-      ...auth,
-      baseURL:config.baseURL ?? ambient('DEEPSEEK_SEARCH_BASE_URL') ?? mod.DEEPSEEK_DEFAULT_BASE_URL,
+      resolveAccountToken,
+      resolveApiKey,
+      apiKeyEnv,
+      baseURL,
       model:config.model ?? mod.DEEPSEEK_DEFAULT_MODEL,
       apiVersion:config.apiVersion ?? mod.DEEPSEEK_DEFAULT_API_VERSION,
       maxTokens:config.maxTokens ?? mod.DEEPSEEK_DEFAULT_MAX_TOKENS,
       maxUses:config.maxUses ?? mod.DEEPSEEK_DEFAULT_MAX_USES,
     } : {
-      ...auth, baseURL:config.baseURL ?? mod.DEEPSEEK_WEB_API_BASE_URL,
+      auth: { sources, missingCredentialMessage: `账户未登录，且没有可用的 ${apiKeyEnv}。` },
+      baseURL,
       count:config.count ?? mod.DEEPSEEK_DEFAULT_COUNT,
+      requestsPerSecond: 1,
     }
     const Provider = messages ? mod.DeepSeekSearchProvider : mod.DeepSeekSearchApiProvider
     const result = await new Provider(() => options).search(request, signal)
