@@ -13,6 +13,8 @@
   "files": [
     "index.js",
     "client.js",
+    "board.js",
+    "board-tool.js",
     "job.js",
     "briefing-worker.js",
     "background-search.js",

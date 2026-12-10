@@ -38,6 +38,8 @@ import { createUserInsight, editUserInsight, readUserInsight } from './user-insi
 import { bindUserInsightTool } from './user-insight-tool.js'
 import { collect } from './sources.js'
 import { createBackgroundSearch } from './background-search.js'
+import { MAX_BODY_BYTES as BOARD_MAX_BODY_BYTES, readBoard, saveBoard } from './board.js'
+import { bindBoardTool } from './board-tool.js'
 
 /** Cordis 插件名。 */
 export const name = 'dsh-daily'
@@ -363,6 +365,15 @@ async function listDays(root, month) {
 export function apply(ctx) {
   const logger = ctx.logger('daily')
   ctx.inject(['webServer', 'connection'], scope => {
+    /* 看板工具挂在 webServer 这条注入之下：宿主对外仍然只有 webServer / connection 两个依赖，
+       工具本身只额外要一个 agents；没有 agents（最小假件、别的 harness）就不挂，不炸装配。 */
+    scope.inject?.(['agents'], agentScope => {
+      agentScope.effect(() => {
+        const registration = bindBoardTool({ ctx: agentScope, agents: agentScope.get('agents'), root: home })
+        logger.info(`工作看板工具已挂到 ${registration.bound()} 个会话`)
+        return () => registration.dispose()
+      }, 'daily: work board tool')
+    })
     const server = scope.get('webServer')
     /* 作业只读六源、只写自己的两个目录；origin 用来向宿主自己问 person 工单。 */
     const search = createBackgroundSearch(scope)
@@ -544,6 +555,33 @@ export function apply(ctx) {
               warnings: result.brief.warnings.length,
             })
             return
+          }
+
+          if (url.pathname === `${API_PREFIX}/boards` && req.method === 'GET') {
+            const goalId = String(url.searchParams.get('goalId') ?? '')
+            const read = await readBoard(root, goalId)
+            if (read.ok !== true) {
+              return send(res, read.code === 'invalid_input' ? 400 : 503, read)
+            }
+            return send(res, 200, { ok: true, board: read.board, persisted: read.persisted })
+          }
+
+          if (url.pathname === `${API_PREFIX}/boards` && req.method === 'POST') {
+            let parsed
+            try {
+              parsed = JSON.parse(await readBody(req, BOARD_MAX_BODY_BYTES))
+            } catch (error) {
+              return send(res, 400, {
+                ok: false, code: 'invalid_input',
+                message: `看板请求体读不了：${error?.message ?? String(error)}`,
+              })
+            }
+            const saved = await saveBoard(root, parsed)
+            if (saved.ok !== true) {
+              const status = saved.code === 'version_conflict' ? 409 : saved.code === 'dependency_missing' ? 503 : 400
+              return send(res, status, saved)
+            }
+            return send(res, 200, { ok: true, board: saved.board, created: saved.created })
           }
 
           failure(res, 404, '没有这个操作')

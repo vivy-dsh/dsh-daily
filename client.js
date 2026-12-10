@@ -3,10 +3,13 @@
  *
  * 视觉与条目最初照着 Open Design 的 OpenToday 工作台原型（index.html + assets/app.js）
  * 抄：左边是对话栏，右边是上下文面板。**但分块按主人 2026-11-14 17:44 的方案**，不是原型
- * 那四页——右栏是 Today / 工作 / 任务 / 悄悄话 四页。Today 走 genui spec 渲染；
- * 工作 / 任务 / 悄悄话 是「个人助手」的数据页，走宿主 `/dsh-assistant/api/*`。
- * 外观是 Lumen Studio 式的轻商务工作台（暖灰画布、白卡、细发丝线、软投影、
- * 珊瑚色强调；字标是小写衬线 diva.）。
+ * 那四页；2026-12-10 改成 Today / 工作 / 生活 / 关于她 四页。Today 走 genui spec 渲染；
+ * 工作 / 生活 / 关于她（任务与悄悄话占位都在后者里）是「个人助手」的数据页，走宿主
+ * `/dsh-assistant/api/*`。
+ * 外观跟主 diva 皮肤走：`--dl-*` 与母版那套 `--bg/--surface/…` 都桥接到宿主的
+ * `--dsw-alias-*`（亮/深各一套，兜底即 diva 取值），diva 皮肤下再加一层品牌字、
+ * 水彩画布与大表面的手绘边；换皮肤退回通用外观。设计与映射表见
+ * `docs/daily-skin-alignment.md`。字标仍是小写 diva.。
  *
  * 只有界面：切换标签只活在组件 state 里。右栏不碰真正的邮件/日历/任务。
  *
@@ -16,9 +19,9 @@
  * genui 子集（`validateSpec` + `renderSpec`，19 种节点）。来源、裁剪范围与魔改点见
  * VENDORED-genui.md。
  *
- * 任务页是例外：它是「个人助手」四页的第一页，数据来自宿主半边 `dsh-assistant` 的
- * `/dsh-assistant/api/*`，不摆 spec 假卡。接入格式见下方「任务页：/dsh-assistant/api
- * 的接入格式」一段，E4/E5/E6 三页照它加。
+ * 任务页是例外：它是「个人助手」数据页的第一页（2026-12-10 起压成窄版挂进「关于她」），
+ * 数据来自宿主半边 `dsh-assistant` 的 `/dsh-assistant/api/*`，不摆 spec 假卡。接入格式见
+ * 下方「任务页：/dsh-assistant/api 的接入格式」一段，E4/E5/E6 三页照它加。
  *
  * 左侧栏入口在 `sidebar.panellist` 注册：id `daily`、order -5（在「插件」之上）。
  * 它必须在 VIVY 的分组之外，这一条由 dsh-vivy-studio 的 sidebar-core.js 白名单保证。
@@ -134,7 +137,7 @@ const APP_CSS = `
 
    保留可读性与状态语义：小字最低 11.5px，正文 14.5px，行高 1.6 以上；
    颜色仍是同一套语义（成功/警告/危险/强调），不靠色相区分状态。 */
-.dl{--dl-canvas:#f5f4ed;--dl-paper:#faf9f5;--dl-paper-pure:#ffffff;--dl-paper-2:#f2f0e8;--dl-paper-3:#e8e6dc;--dl-ink:#141413;--dl-ink-2:#5e5d59;--dl-ink-3:#87867f;--dl-ink-hover:#2b2b28;--dl-rule:#f0eee6;--dl-rule-soft:#e8e6dc;--dl-rule-strong:#d1cfc5;--dl-lede:rgb(20 20 19/.1);--dl-accent:#c96442;--dl-accent-on:#faf9f5;--dl-accent-ink:#a45236;--dl-accent-wash:#f5e9e1;--dl-accent-line:#ecd0c3;--dl-me:#f7e4dc;--dl-me-line:#ecd2c6;--dl-ok:#17803f;--dl-ok-bg:#e1f0e2;--dl-ok-line:#d6e8dd;--dl-warn:#7a5c05;--dl-warn-bg:#f7eecf;--dl-warn-line:#ecd9b4;--dl-danger:#b53333;--dl-danger-bg:#f3e5e5;--dl-danger-line:#eccfcd;--dl-violet:#6a4f8a;--dl-violet-bg:#f4eefa;--dl-violet-line:#e4dbf0;--dl-focus:#3898ec;--dl-grad:linear-gradient(135deg,#c96442 0%,#b4553a 100%);--dl-brand:var(--dl-accent);--dl-r:16px;--dl-r-sm:12px;--dl-r-xs:8px;--dl-sp-1:4px;--dl-sp-2:8px;--dl-sp-3:12px;--dl-sp-4:16px;--dl-sp-5:20px;--dl-sp-6:24px;--dl-shadow:0 1px 2px rgb(20 20 19/.04),0 12px 28px -22px rgb(20 20 19/.22);--dl-shadow-sm:0 1px 2px rgb(20 20 19/.05);--dl-shadow-hover:0 2px 6px rgb(20 20 19/.05),0 18px 40px -26px rgb(20 20 19/.26);--dl-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--dl-fs-caption:11.5px;--dl-fs-small:13px;--dl-fs-body:14.5px;--dl-fs-h3:15px;--dl-fs-h2:17px;--dl-fs-h1:24px;--dl-fs-display:28px;height:100%;min-height:0;display:flex;flex-direction:column;background:var(--dl-canvas);color:var(--dl-ink);font-size:var(--dl-fs-body);line-height:1.62;text-wrap:pretty;position:relative}
+.dl{--dl-canvas:var(--dsw-alias-bg-base,#fffdfa);--dl-paper:var(--dsw-alias-bg-layer-1,#ffffff);--dl-paper-pure:var(--dsw-alias-bg-overlay,#ffffff);--dl-paper-2:var(--dsw-alias-bg-layer-2,#fbf6f1);--dl-paper-3:var(--dsw-alias-bg-layer-3,#f6f0ea);--dl-ink:var(--dsw-alias-label-primary,#241c16);--dl-ink-2:var(--dsw-alias-label-secondary,#6f6055);--dl-ink-3:var(--dsw-alias-label-tertiary,#8d7c70);--dl-ink-hover:var(--dsw-alias-label-primary-dimmed,#332821);--dl-rule:var(--dsw-alias-border-l1,rgba(45,32,25,.08));--dl-rule-soft:var(--dsw-alias-border-l2,rgba(45,32,25,.13));--dl-rule-strong:var(--dsw-alias-border-l3,rgba(45,32,25,.18));--dl-lede:color-mix(in oklab,var(--dsw-alias-label-primary,#241c16) 10%,transparent);--dl-accent:var(--dsw-alias-brand-primary,#ea5560);--dl-accent-on:var(--dsw-alias-label-primary-foreground,#ffffff);--dl-accent-ink:var(--dsw-alias-brand-text,#cf3f63);--dl-accent-wash:var(--dsw-alias-interactive-bg-hover-accent,rgba(255,111,97,.1));--dl-accent-line:var(--dsw-alias-state-business-tertiary,rgba(255,111,97,.14));--dl-me:var(--dsw-specific-bubble,#fdeef1);--dl-me-line:var(--dsw-specific-bubble-highlight,#fbdde3);--dl-ok:color-mix(in oklab,var(--dsw-alias-state-success-primary,#2f9e6b) 72%,var(--dsw-alias-label-primary,#241c16));--dl-ok-bg:var(--dsw-alias-state-success-tertiary,#e2f4ea);--dl-ok-line:color-mix(in oklab,var(--dsw-alias-state-success-primary,#2f9e6b) 28%,transparent);--dl-warn:color-mix(in oklab,var(--dsw-alias-state-warn-label,#a8681a) 84%,var(--dsw-alias-label-primary,#241c16));--dl-warn-bg:var(--dsw-alias-state-warn-tertiary,#f8ecd8);--dl-warn-line:color-mix(in oklab,var(--dsw-alias-state-warn-primary,#c98318) 24%,transparent);--dl-danger:color-mix(in oklab,var(--dsw-alias-state-error-primary,#d94a4a) 84%,var(--dsw-alias-label-primary,#241c16));--dl-danger-bg:color-mix(in oklab,var(--dsw-alias-state-error-primary,#d94a4a) 8%,transparent);--dl-danger-line:color-mix(in oklab,var(--dsw-alias-state-error-primary,#d94a4a) 18%,transparent);--dl-violet:var(--dsw-alias-brand-text,#cf3f63);--dl-violet-bg:color-mix(in oklab,var(--dsw-alias-brand-primary,#ea5560) 8%,transparent);--dl-violet-line:color-mix(in oklab,var(--dsw-alias-brand-primary,#ea5560) 20%,transparent);--dl-focus:var(--dsw-alias-brand-primary,#ea5560);--dl-grad:linear-gradient(135deg,var(--dsw-alias-brand-primary,#ea5560) 0%,var(--dsw-alias-brand-text,#cf3f63) 100%);--dl-brand:var(--dl-accent);--dl-r:16px;--dl-r-sm:12px;--dl-r-xs:8px;--dl-sp-1:4px;--dl-sp-2:8px;--dl-sp-3:12px;--dl-sp-4:16px;--dl-sp-5:20px;--dl-sp-6:24px;--dl-shadow:0 1px 2px color-mix(in oklab,var(--dsw-alias-label-primary,#141413) 4%,transparent),0 12px 28px -22px color-mix(in oklab,var(--dsw-alias-label-primary,#141413) 22%,transparent);--dl-shadow-sm:0 1px 2px color-mix(in oklab,var(--dsw-alias-label-primary,#141413) 5%,transparent);--dl-shadow-hover:0 2px 6px color-mix(in oklab,var(--dsw-alias-label-primary,#141413) 5%,transparent),0 18px 40px -26px color-mix(in oklab,var(--dsw-alias-label-primary,#141413) 26%,transparent);--dl-mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;--dl-fs-caption:11.5px;--dl-fs-small:13px;--dl-fs-body:14.5px;--dl-fs-h3:15px;--dl-fs-h2:17px;--dl-fs-h1:24px;--dl-fs-display:28px;height:100%;min-height:0;display:flex;flex-direction:column;background-color:var(--dl-canvas);background-image:var(--diva-watercolor,none);color:var(--dl-ink);font-size:var(--dl-fs-body);line-height:1.62;text-wrap:pretty;position:relative}
 .dl *,.dl *::before,.dl *::after{box-sizing:border-box}
 /* AD7 / R9：断点归属从视口挪到容器。.dl 是查询容器（inline-size 只让宽度可查询，
    不动高度与布局算法）；皮肤里 960/639 两处视口断点已在生成器里改写成
@@ -328,11 +331,8 @@ const APP_CSS = `
 /* 左栏：接真会话之后新增的几处（其余气泡与卡片样式沿用上面） */
 .dl-input--area{resize:none;line-height:1.6;max-height:110px;overflow:auto;font-family:inherit}
 .dl-bubble--pending{opacity:.6}
-.dl-typing{display:flex;align-items:center;gap:5px;padding:13px 15px}
-.dl-typing i{width:5px;height:5px;border-radius:50%;background:var(--dl-ink-3);animation:dl-typing 1.2s infinite ease-in-out}
-.dl-typing i:nth-child(2){animation-delay:.18s}
-.dl-typing i:nth-child(3){animation-delay:.36s}
-@keyframes dl-typing{0%,60%,100%{opacity:.22;transform:none}30%{opacity:1;transform:translateY(-2px)}}
+/* 「正在输入」的三个点搬到母版块了（搜 bub--typing）：聊天挂的是母版类名，
+   老世代的 .dl-typing 从来没匹配上过，留着只会让人以为那边还在生效。 */
 .dl-empty--chat{margin:10px 0;text-align:left;padding:20px 18px}
 .dl-empty b{display:block;font-size:15px;font-weight:650;color:var(--dl-ink);margin-bottom:5px}
 .dl-empty p{display:block;margin:0 0 10px;font-size:13px;line-height:1.65;word-break:break-word}
@@ -460,25 +460,21 @@ const APP_CSS = `
 /* 动作失败条：任何一页把「刚才那一下没成」落在原处时都用它（.dl-assist-msg[data-tone]）。
    页面级三张脸（读取中 / 读不到 / 空）从 S5 起由母版 paneBody 提供，这里不再留一套。 */
 .dl-assist-msg{margin:0}
-/* 个人助手 · 任务页的表格胶水（S6）：母版 .tbl / .inline-check / .det-card 由皮肤块提供，
-   这里只补真数据带来的四件事——已到期的行内小旗、互跳命中的整行高亮、只读目标落点、
-   只读的「她做过的」勾。 */
+/* 悄悄话 2026-12-10 从日常数据页搬进这一列：只把它的两个外壳收进设置页的画法——
+   工具条读成一张卡，内层 .pane 不再自带内边距与滚动（外层 .dl-assist 已经在滚）。
+   组件本身与 .wh / .ev-list / .rule-list 那套母版样式一行没改，换位置不改样子。 */
+.dl-assist .stage-bar{padding:12px 14px;background:var(--dl-paper);border:1px solid var(--dl-rule-soft);border-radius:var(--dl-r-xs)}
+.dl-assist .pane{padding:0;overflow:visible}
+/* 个人助手 · 任务页的卡片胶水（S6 起改用任务卡，表格已退场）：
+   母版 .det-card 由皮肤块提供，这里只补真数据带来的四件事——已到期的行内小旗、
+   互跳命中的整卡高亮、只读目标落点、只读的「她做过的」勾。 */
 .dl .row-flag{display:block;margin-top:2px;font-size:11.5px;color:var(--dl-warn)}
-.dl .tbl td.mut{font-size:11.5px;color:var(--dl-ink-3)}
-.dl .tbl tbody tr.is-focus td{background:var(--dl-accent-wash)}
-.dl .inline-check:disabled{opacity:.45;cursor:default}
 /* 元信息行里的目标落点：按文字链接画，不抢状态徽标的重量。 */
 .dl .det-meta .linkish{appearance:none;border:0;background:none;padding:0;font:inherit;color:var(--dl-accent-ink);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
 /* 「她做过的」是只读历史：同一套 .conds 形状，但不给可点的假象。 */
 .dl .det-card .conds .cond-btn{cursor:default}
 .dl .det-card .conds .cond-btn:hover .cond-text{color:var(--dl-ink)}
 .dl .det-card .task-done .cond-box{background:var(--dl-accent);border-color:var(--dl-accent);color:var(--dl-accent-on)}
-/* 母版 .crow 是只读行；这里整行是一个按钮，补交互态，元信息排成一行三段。 */
-.dl .crow[data-dl="goal-row"]{cursor:pointer}
-.dl .crow[data-dl="goal-row"]:hover{background:var(--dl-paper-3)}
-.dl .crow[data-dl="goal-row"]:focus-visible{outline:2px solid var(--dl-accent-line);outline-offset:-2px}
-.dl .crow[data-dl="goal-row"] .crow-meta{display:inline-flex;align-items:center;gap:var(--dl-sp-2)}
-.dl .crow.is-focus{border-color:var(--dl-accent-line);box-shadow:inset 0 0 0 2px var(--dl-accent-wash)}
 /* 工作页详情：母版 det-card。成功条件复用母版的 rule-list，但它的序号圈会和
    勾选框撞位，所以卡片里让开序号；mut 只在 tl 与 crow-title 里有样式，
    详情里的说明句在这里补一条同形的。 */
@@ -495,6 +491,121 @@ const APP_CSS = `
 /* 推进表单：一行输入 + 记下/取消，窄屏折成一列（见页面断点块）。 */
 .dl .det-advance{display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
 .dl .det-advance .dl-assist-field{flex:1;min-width:180px}
+
+/* ── 工作页看板（Trello 式列 + 卡片）──────────────────────────────────────
+   结构：目标切换条 → 看板头卡 → 横向滚动的列区。视觉只取 .dl 现有 token：
+   暖纸列底、纯白卡片、细发丝线、软投影；列宽 230，窄容器 200。
+   拖拽是增强：卡片编辑器里另有「← 移列 / 移列 →」，键盘与触屏不依赖拖放。 */
+.dl .wk-head-wrap{display:block;min-width:0}
+.dl .wk-boards{display:flex;align-items:center;gap:6px;padding:8px 24px;overflow-x:auto;scrollbar-width:thin;background:var(--dl-paper);border-bottom:1px solid var(--dl-rule)}
+.dl .wk-board-tab{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:240px;padding:5px 11px;border:1px solid var(--dl-rule);border-radius:999px;background:var(--dl-paper);color:var(--dl-ink-2);font:inherit;font-size:12px;font-weight:550;white-space:nowrap;cursor:pointer}
+.dl .wk-board-tab:hover{background:var(--dl-paper-2);color:var(--dl-ink)}
+.dl .wk-board-tab[aria-selected="true"]{border-color:var(--dl-accent-line);background:var(--dl-accent-wash);color:var(--dl-accent-ink);font-weight:650}
+.dl .wk-board-tab:focus-visible{outline:2px solid var(--dl-accent-line);outline-offset:1px}
+.dl .wk-tab-label{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.dl .wk-tab-dot{flex:none;width:6px;height:6px;border-radius:50%;background:var(--dl-ink-3)}
+.dl .wk-tab-dot[data-tone="ok"]{background:var(--dl-ok)}
+.dl .wk-tab-dot[data-tone="warn"]{background:var(--dl-warn)}
+.dl .wk-tab-dot[data-tone="danger"]{background:var(--dl-danger)}
+.dl .wk-stack{max-width:none}
+.dl .wk-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;background:var(--dl-paper);border:1px solid var(--dl-rule);border-radius:var(--dl-r-sm);box-shadow:var(--dl-shadow-sm)}
+.dl .wk-head-main{display:flex;flex:1;flex-direction:column;gap:6px;min-width:0}
+.dl .wk-title{margin:0;font-size:15px;line-height:1.5;font-weight:650;color:var(--dl-ink);overflow-wrap:anywhere}
+.dl .wk-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--dl-ink-2);font-variant-numeric:tabular-nums}
+.dl .wk-head-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dl .wk-scroll{display:flex;align-items:flex-start;gap:12px;min-height:0;padding:2px 2px 10px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:var(--dl-rule-strong) transparent}
+/* 窄面板里四列放不下：横向滚动，左右各给一枚把手，不指望浏览器显示细滚动条。 */
+.dl .wk-scroll::-webkit-scrollbar{height:10px}
+.dl .wk-scroll::-webkit-scrollbar-thumb{background:var(--dl-rule-strong);border-radius:99px;border:3px solid transparent;background-clip:padding-box}
+.dl .wk-scroll::-webkit-scrollbar-track{background:transparent}
+.dl .wk-board-area{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dl .wk-scroll-wrap{position:relative;min-width:0}
+.dl .wk-scroll-btn{position:absolute;top:50%;transform:translateY(-50%);z-index:2;display:inline-flex;align-items:center;justify-content:center;width:26px;height:44px;border:1px solid var(--dl-rule-strong);border-radius:8px;background:var(--dl-paper);color:var(--dl-ink-2);box-shadow:var(--dl-shadow-sm);cursor:pointer}
+.dl .wk-scroll-btn--prev{left:-6px}
+.dl .wk-scroll-btn--next{right:-6px}
+.dl .wk-scroll-btn:hover:not(:disabled){background:var(--dl-paper-pure);color:var(--dl-ink)}
+.dl .wk-scroll-btn:disabled{opacity:0;pointer-events:none}
+.dl .wk-foot{margin:0;font-size:12px;line-height:1.6;color:var(--dl-ink-2)}
+.dl .wk-col{flex:0 0 230px;display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;background:var(--dl-paper-2);border:1px solid var(--dl-rule);border-radius:var(--dl-r-sm)}
+.dl .wk-col.is-drop{border-color:var(--dl-accent-line);box-shadow:inset 0 0 0 2px var(--dl-accent-wash)}
+.dl .wk-col.is-skel{min-height:150px;border-style:dashed}
+.dl .wk-col-head{display:flex;align-items:center;gap:6px;min-width:0}
+.dl .wk-col-dot{flex:none;width:7px;height:7px;border-radius:50%;background:var(--dl-ink-3)}
+.dl .wk-col-dot[data-kind="doing"]{background:var(--dl-accent)}
+.dl .wk-col-dot[data-kind="persistent"]{background:var(--dl-violet)}
+.dl .wk-col-dot[data-kind="done"]{background:var(--dl-ok)}
+.dl .wk-col-title-wrap{display:flex;flex:1;flex-direction:column;gap:1px;min-width:0}
+.dl .wk-col-title{flex:none;min-width:0;margin:0;font-size:13px;font-weight:650;line-height:1.4;color:var(--dl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl .wk-col-sub{font-size:11px;line-height:1.35;color:var(--dl-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl .wk-col-count{flex:none;font-size:11.5px;color:var(--dl-ink-3);font-variant-numeric:tabular-nums}
+.dl .wk-col-actions{display:flex;flex:none;align-items:center;gap:2px}
+.dl .wk-col-edit-btn{appearance:none;border:0;border-radius:5px;padding:2px 3px;background:transparent;color:var(--dl-ink-3);font:inherit;font-size:11.5px;cursor:pointer}
+.dl .wk-col-edit-btn:hover:not(:disabled){background:var(--dl-paper-3);color:var(--dl-ink)}
+.dl .wk-col-edit-btn:disabled{opacity:.4;cursor:default}
+.dl .wk-col-input{flex:1;min-width:0;padding:4px 6px;color:var(--dl-ink);background:var(--dl-paper-pure);border:1px solid var(--dl-accent-line);border-radius:6px;font:inherit;font-size:13px;font-weight:650}
+.dl .wk-col-edit{display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--dl-paper-pure);border:1px solid var(--dl-rule);border-radius:var(--dl-r-xs)}
+.dl .wk-cards{display:flex;flex-direction:column;gap:6px;min-width:0}
+.dl .wk-card{display:flex;flex-direction:column;gap:4px;min-width:0;padding:8px 9px;background:var(--dl-paper-pure);border:1px solid var(--dl-rule-soft);border-radius:var(--dl-r-xs);box-shadow:var(--dl-shadow-sm);cursor:grab;user-select:none}
+.dl .wk-card:hover{border-color:var(--dl-rule-strong)}
+.dl .wk-card:focus-visible{outline:2px solid var(--dl-accent-line);outline-offset:1px}
+.dl .wk-card.is-dragging{opacity:.55}
+.dl .wk-card.is-editing{gap:7px;cursor:default;user-select:text}
+.dl .wk-card-title{font-size:13px;line-height:1.5;color:var(--dl-ink);overflow-wrap:anywhere}
+.dl .wk-card-note{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;line-height:1.55;color:var(--dl-ink-2);overflow-wrap:anywhere}
+.dl .wk-field{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11.5px;color:var(--dl-ink-2)}
+.dl .wk-field input,.dl .wk-field textarea{appearance:none;width:100%;padding:5px 7px;color:var(--dl-ink);background:var(--dl-paper);border:1px solid var(--dl-rule);border-radius:6px;font:inherit;font-size:12.5px;resize:vertical}
+.dl .wk-field input:focus,.dl .wk-field textarea:focus{outline:2px solid var(--dl-accent-wash);outline-offset:1px;border-color:var(--dl-accent-line)}
+.dl .wk-edit-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dl .wk-edit-secondary{margin-top:1px}
+.dl .wk-danger-text{color:var(--dl-danger)}
+.dl .wk-confirm{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:7px 8px;background:var(--dl-danger-bg);border:1px solid var(--dl-danger-line);border-radius:var(--dl-r-xs)}
+.dl .wk-confirm-text{flex:1;min-width:0;font-size:11.5px;line-height:1.5;color:var(--dl-danger);overflow-wrap:anywhere}
+.dl .wk-error{margin:0;font-size:11.5px;line-height:1.5;color:var(--dl-danger)}
+.dl .wk-error--board{padding:8px 10px;background:var(--dl-danger-bg);border:1px solid var(--dl-danger-line);border-radius:var(--dl-r-xs)}
+.dl .wk-add{appearance:none;display:flex;align-items:center;justify-content:center;gap:5px;width:100%;padding:6px 8px;border:1px dashed var(--dl-rule-strong);border-radius:var(--dl-r-xs);background:transparent;color:var(--dl-ink-2);font:inherit;font-size:12px;cursor:pointer}
+.dl .wk-add:hover:not(:disabled){background:var(--dl-paper-pure);color:var(--dl-ink);border-color:var(--dl-accent-line)}
+.dl .wk-add:disabled{opacity:.5;cursor:default}
+.dl .wk-add-form{display:flex;flex-direction:column;gap:6px}
+.dl .wk-card-input{width:100%;padding:6px 8px;color:var(--dl-ink);background:var(--dl-paper-pure);border:1px solid var(--dl-rule);border-radius:6px;font:inherit;font-size:12.5px}
+.dl .wk-card-input:focus{outline:2px solid var(--dl-accent-wash);outline-offset:1px;border-color:var(--dl-accent-line)}
+.dl .wk-add-col{flex:0 0 200px;display:flex;align-items:center;justify-content:center;gap:6px;min-height:72px;padding:10px;border:1px dashed var(--dl-rule-strong);border-radius:var(--dl-r-sm);background:transparent;color:var(--dl-ink-2);font:inherit;font-size:12.5px;cursor:pointer}
+.dl .wk-add-col:hover:not(:disabled){background:var(--dl-paper-2);color:var(--dl-ink);border-color:var(--dl-accent-line)}
+.dl .wk-add-col:disabled{cursor:default;opacity:.55}
+.dl .wk-add-col.is-full{align-items:center;color:var(--dl-ink-3);font-size:12px}
+.dl .wk-add-col-form{flex:0 0 200px;display:flex;flex-direction:column;gap:6px;padding:10px;background:var(--dl-paper-2);border:1px solid var(--dl-accent-line);border-radius:var(--dl-r-sm)}
+.dl .wk-skeleton{display:flex;gap:12px;min-height:150px}
+.dl .wk-skel-line{display:block;height:10px;border-radius:6px;background:linear-gradient(90deg,var(--dl-rule),var(--dl-paper),var(--dl-rule));background-size:200% 100%;animation:dl-skel 1.6s ease-in-out infinite}
+.dl .wk-skel-line:nth-child(2){width:78%}
+.dl .wk-skel-line:nth-child(3){width:56%}
+.dl .wk-empty-cta{display:flex;justify-content:center;padding-top:2px}
+.dl .wk-form{display:flex;flex-direction:column;gap:12px}
+/* 视图切换：看板（横向 Trello 列）/ 卡片（纵向大卡）。
+   卡片视图把分区重排成「持久化 → 进行中 → 自定义 → 待办 → 已完成」，
+   待办与已完成可收起；看板视图保持宿主给的列顺序。 */
+.dl .wk-view{display:inline-flex;gap:2px;padding:2px;border:1px solid var(--dl-rule);border-radius:8px;background:var(--dl-paper-3)}
+.dl .wk-view-opt{appearance:none;border:0;background:transparent;padding:3px 9px;border-radius:6px;font:inherit;font-size:11.5px;line-height:1.45;font-weight:550;color:var(--dl-ink-2);cursor:pointer}
+.dl .wk-view-opt:hover{color:var(--dl-ink)}
+.dl .wk-view-opt[aria-pressed="true"]{background:var(--dl-paper-pure);color:var(--dl-ink);font-weight:650;box-shadow:var(--dl-shadow-sm)}
+.dl .wk-view-opt:focus-visible{outline:2px solid var(--dl-accent-line);outline-offset:1px}
+.dl .wk-card-list{display:flex;flex-direction:column;gap:12px;min-width:0}
+.dl .wk-col--cards{flex:none;width:100%;gap:9px;padding:12px 14px;background:var(--dl-paper);border-radius:var(--dl-r-sm)}
+.dl .wk-col--cards .wk-col-title{font-size:14px;white-space:normal;overflow:visible}
+.dl .wk-col--cards .wk-cards{gap:8px}
+.dl .wk-card--lg{padding:12px 14px;gap:5px;border-radius:var(--dl-r-sm)}
+.dl .wk-card--lg .wk-card-title{font-size:15px;font-weight:600;line-height:1.5}
+.dl .wk-card--lg .wk-card-note{-webkit-line-clamp:3;font-size:12.5px}
+.dl .wk-col-toggle{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:20px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dl-ink-3);cursor:pointer}
+.dl .wk-col-toggle:hover{background:var(--dl-paper-3);color:var(--dl-ink)}
+.dl .wk-col-toggle:focus-visible{outline:2px solid var(--dl-accent-line);outline-offset:1px}
+.dl .wk-col-toggle svg{transition:transform 140ms ease}
+.dl .wk-col-toggle[aria-expanded="false"] svg{transform:rotate(-90deg)}
+.dl .wk-card-list > .wk-add-col,.dl .wk-card-list > .wk-add-col-form{flex:none;width:100%;min-height:48px}
+.dl .wk-col-body{display:flex;flex-direction:column;gap:8px;min-width:0}
+.dl .wk-col-body[hidden]{display:none}
+.dl .wk-skeleton--cards{flex-direction:column}
+.dl .wk-skeleton--cards .wk-col{flex:1 0 auto;width:auto;min-height:96px}
+/* 空表单的「创建目标」必须看得出不能按：皮肤的 button:disabled 只降到 0.68，珊瑚底仍像可点。 */
+.dl .wk-create:disabled{opacity:.45;filter:saturate(.25);cursor:not-allowed}
 /* 个人助手 · 悄悄话页：母版 .wh / .ev-list / .wh-result 由皮肤块提供（S7 起整页换母版，
    旧的 .dl-whisper-* 一套已退场）。只补一处：皮肤里 .dl .ev-list{display:grid} 会把
    hidden 属性盖掉，依据键的 aria-expanded 与这块的显隐就不同步了。 */
@@ -530,12 +641,12 @@ const APP_CSS = `
    两栏→单栏不在这里做：那是皮肤的活（960 已由 scope-css.mjs 映到容器 760，
    见文件头那条记录——680 宽容器在 640 阈值下仍是两栏、右栏只剩 270px）。
    这里只补母版没有的胶水，选择器必须落在运行时真的会渲染的类上
-   （.desk/.chat/.ledger/.pane/.tbl/.sec 这一套；.dl-app/.dl-chat 之类是历史 CSS，不许再写）。
+   （.desk/.chat/.ledger/.pane/.task-card/.sec 这一套；.dl-app/.dl-chat 之类是历史 CSS，不许再写）。
    容器名 daily 就用在这里：皮肤里转换出来的两条是无名 @container（按最近容器匹配），
    这一条点名 daily，等于声明「窄宽胶水只认 .dl 这个面板」。 */
 @container daily (max-width: 640px){
-/* 表格：只给最小宽度，列不被挤成竖排；横向滚动由基规则 .dl .tbl-wrap 负责。 */
-.dl table.tbl{min-width:520px}
+/* 任务卡：窄容器里左右留白收一档，按钮照常折行。 */
+.dl .task-card{ padding: var(--space-3); }
 /* 分区头：标题与计数换行，计数不悬在右端外面。 */
 .dl .sec{flex-wrap:wrap}
 .dl .sec-count{margin-left:0}
@@ -552,10 +663,14 @@ const APP_CSS = `
 .dl .dl-assist-mem{grid-template-columns:minmax(0,1fr)}
 .dl .det-advance{flex-direction:column;align-items:stretch}
 .dl .det-advance .dl-assist-field{min-width:0}
+/* 工作看板：窄容器里列收一档、切换条留白收一档，横向滚动照旧。 */
+.dl .wk-boards{padding-inline:12px}
+.dl .wk-col{flex-basis:200px}
+.dl .wk-add-col,.dl .wk-add-col-form{flex-basis:180px}
 /* 卡片网格收成一列。 */
 .dl .dl-g-grid{--dl-g-cols:1}
 }
-@media (prefers-reduced-motion:reduce){.dl-tab, .dl .dl-btn, .dl-g-switch, .dl-g-seg-opt{transition:none}.dl-typing i{animation:none;opacity:.55}.dl .crow.is-skel > *{animation:none;background:var(--border)}}
+@media (prefers-reduced-motion:reduce){.dl-tab, .dl .dl-btn, .dl-g-switch, .dl-g-seg-opt{transition:none}.dl .wk-col-toggle svg{transition:none}.dl .crow.is-skel > *{animation:none;background:var(--border)}}
 
 /* ── 控件补全：按钮四变体 / 徽标五态 / 键帽 / 开关 / 可折叠分区头 ──────────
    .dl-btn 仍是"实心主行动"（墨色底），新增 accent（赤陶）、secondary（纸底描边）、
@@ -603,14 +718,38 @@ const APP_CSS = `
 .dl .cmd-body{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
 /* 图例「推荐」用中性点：绿是母版「有简报」的意思，一个颜色只准对应一个意思。 */
 .dl .cal-dot--plain{background:var(--muted)}
-/* 对话头那枚快捷键提示：不抢按钮的重量，跟在「检索」后面。 */
-.dl .chat-head-end .kbd-hint{font-family:var(--dl-mono);font-size:10.5px;line-height:1;padding:2px 4px;border-radius:4px;border:1px solid currentColor;opacity:.6}
-
 @media (prefers-reduced-motion:reduce){.dl-toast{animation:none}}
 
 /* ── 深色：只跟外壳的 body 属性，不嗅探系统偏好（否则会和外壳打架） ── */
-body[data-ds-dark-theme] .dl{--dl-canvas:#141413;--dl-paper:#1e1e1c;--dl-paper-pure:#252523;--dl-paper-2:#252523;--dl-paper-3:#30302e;--dl-ink:#faf9f5;--dl-ink-2:#e8e6dc;--dl-ink-3:#b0aea5;--dl-ink-hover:#ffffff;--dl-rule:#2c2c2a;--dl-rule-soft:#30302e;--dl-rule-strong:#42423e;--dl-lede:rgb(250 249 245/.08);--dl-accent:#d97757;--dl-accent-on:#141413;--dl-accent-ink:#e59377;--dl-accent-wash:#3a2723;--dl-accent-line:#4d332b;--dl-me:#33241f;--dl-me-line:#4a322a;--dl-ok:#7dd3a0;--dl-ok-bg:#1c3226;--dl-ok-line:#2b4a38;--dl-warn:#e5c05a;--dl-warn-bg:#3a3018;--dl-warn-line:#4d4224;--dl-danger:#f09090;--dl-danger-bg:#3a2323;--dl-danger-line:#4d2e2e;--dl-violet:#c3a8e0;--dl-violet-bg:#2c2438;--dl-violet-line:#3f3352;--dl-focus:#6cb2f5;--dl-shadow:none;--dl-shadow-sm:none;--dl-shadow-hover:none}
+body[data-ds-dark-theme] .dl{--dl-canvas:var(--dsw-alias-bg-base,#141413);--dl-paper:var(--dsw-alias-bg-layer-1,#1e1e1c);--dl-paper-pure:var(--dsw-alias-bg-overlay,#252523);--dl-paper-2:var(--dsw-alias-bg-layer-2,#252523);--dl-paper-3:var(--dsw-alias-bg-layer-3,#30302e);--dl-ink:var(--dsw-alias-label-primary,#faf9f5);--dl-ink-2:var(--dsw-alias-label-secondary,#e8e6dc);--dl-ink-3:var(--dsw-alias-label-tertiary,#b0aea5);--dl-ink-hover:var(--dsw-alias-label-primary,#ffffff);--dl-rule:var(--dsw-alias-border-l1,#2c2c2a);--dl-rule-soft:var(--dsw-alias-border-l2,#30302e);--dl-rule-strong:var(--dsw-alias-border-l3,#42423e);--dl-lede:color-mix(in oklab,var(--dsw-alias-label-primary,#faf9f5) 8%,transparent);--dl-accent:var(--dsw-alias-brand-primary,#d97757);--dl-accent-on:var(--dsw-alias-label-primary-foreground,#141413);--dl-accent-ink:var(--dsw-alias-brand-text,#e59377);--dl-accent-wash:var(--dsw-alias-interactive-bg-hover-accent,rgba(255,111,97,.16));--dl-accent-line:var(--dsw-alias-state-business-tertiary,rgba(255,111,97,.22));--dl-me:var(--dsw-specific-bubble,#33241f);--dl-me-line:var(--dsw-specific-bubble-highlight,#4a322a);--dl-ok:color-mix(in oklab,var(--dsw-alias-state-success-primary,#2f9e6b) 72%,var(--dsw-alias-label-primary,#faf9f5));--dl-ok-bg:var(--dsw-alias-state-success-tertiary,#1c3226);--dl-ok-line:color-mix(in oklab,var(--dsw-alias-state-success-primary,#2f9e6b) 40%,transparent);--dl-warn:color-mix(in oklab,var(--dsw-alias-state-warn-label,#a8681a) 84%,var(--dsw-alias-label-primary,#faf9f5));--dl-warn-bg:var(--dsw-alias-state-warn-tertiary,#3a3018);--dl-warn-line:color-mix(in oklab,var(--dsw-alias-state-warn-primary,#c98318) 34%,transparent);--dl-danger:color-mix(in oklab,var(--dsw-alias-state-error-primary,#d94a4a) 84%,var(--dsw-alias-label-primary,#faf9f5));--dl-danger-bg:color-mix(in oklab,var(--dsw-alias-state-error-primary,#d94a4a) 18%,transparent);--dl-danger-line:color-mix(in oklab,var(--dsw-alias-state-error-primary,#d94a4a) 32%,transparent);--dl-violet:var(--dsw-alias-brand-text,#e59377);--dl-violet-bg:color-mix(in oklab,var(--dsw-alias-brand-primary,#d97757) 16%,transparent);--dl-violet-line:color-mix(in oklab,var(--dsw-alias-brand-primary,#d97757) 30%,transparent);--dl-focus:var(--dsw-alias-brand-primary,#d97757);--dl-shadow:none;--dl-shadow-sm:none;--dl-shadow-hover:none}
 body[data-ds-dark-theme] .dl .crow.is-skel > *{background:linear-gradient(90deg,#2a2a28,#34342f,#2a2a28);background-size:200% 100%}
+
+/* ── 皮肤桥：母版那套 --bg/--surface/… 也接到宿主 token ─────────────────────
+   上面那组是 .dl 自己的 --dl-*；这组是 SKIN_CSS（母版生成物，禁止手改）读的
+   --bg/--surface/--fg/--accent…。面板只读 --dsw-*，不重定义；没有 token 的
+   环境（预览页、无皮肤的宿主）落到 diva 的兜底值。深色块同理，兜底给深色值。 */
+.dl{--bg:var(--dsw-alias-bg-base,#fffdfa);--surface:var(--dsw-alias-bg-layer-1,#ffffff);--surface-warm:var(--dsw-alias-bg-layer-2,#fbf6f1);--surface-pure:var(--dsw-alias-bg-overlay,#ffffff);--fg:var(--dsw-alias-label-primary,#241c16);--fg-2:var(--dsw-alias-label-primary-dimmed,#332821);--muted:var(--dsw-alias-label-secondary,#6f6055);--meta:var(--dsw-alias-label-tertiary,#8d7c70);--border:var(--dsw-alias-border-l1,rgba(45,32,25,.08));--border-soft:var(--dsw-alias-border-l2,rgba(45,32,25,.13));--ring-warm:var(--dsw-alias-border-l2,rgba(45,32,25,.13));--ring-deep:var(--dsw-alias-border-l3,rgba(45,32,25,.18));--accent:var(--dsw-alias-brand-primary,#ea5560);--accent-on:var(--dsw-alias-label-primary-foreground,#ffffff);--success:var(--dsw-alias-state-success-primary,#2f9e6b);--warn:var(--dsw-alias-state-warn-primary,#c98318);--danger:var(--dsw-alias-state-error-primary,#d94a4a);--scrim:var(--dsw-alias-bg-mask-1,rgba(45,32,25,.3));--font-display:var(--dsw-font-family,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",system-ui,sans-serif);--font-body:var(--dsw-font-family,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",system-ui,sans-serif);--focus-border:var(--dsw-alias-brand-primary,#ea5560);--focus-ring:0 0 0 3px color-mix(in oklab,var(--dsw-alias-brand-primary,#ea5560) 35%,transparent);--elev-raised:0 4px 24px color-mix(in oklab,var(--dsw-alias-label-primary,#141413) 5%,transparent)}
+body[data-ds-dark-theme] .dl{--bg:var(--dsw-alias-bg-base,#141413);--surface:var(--dsw-alias-bg-layer-1,#1e1e1c);--surface-warm:var(--dsw-alias-bg-layer-2,#252523);--surface-pure:var(--dsw-alias-bg-overlay,#252523);--fg:var(--dsw-alias-label-primary,#faf9f5);--fg-2:var(--dsw-alias-label-primary-dimmed,#e8e6dc);--muted:var(--dsw-alias-label-secondary,#b0aea5);--meta:var(--dsw-alias-label-tertiary,#9c9a91);--border:var(--dsw-alias-border-l1,#2c2c2a);--border-soft:var(--dsw-alias-border-l2,#30302e);--ring-warm:var(--dsw-alias-border-l2,#42423e);--ring-deep:var(--dsw-alias-border-l3,#52524d);--accent:var(--dsw-alias-brand-primary,#d97757);--accent-on:var(--dsw-alias-label-primary-foreground,#141413);--scrim:var(--dsw-alias-bg-mask-1,rgba(45,32,25,.48));--focus-border:var(--dsw-alias-brand-primary,#d97757);--focus-ring:0 0 0 3px color-mix(in oklab,var(--dsw-alias-brand-primary,#d97757) 35%,transparent)}
+
+/* ── diva 皮肤专属：品牌字、水彩画布、大表面手绘 ────────────────────────────
+   只在 diva 下生效；换皮肤整层不生效，退回上面的通用外观。值读皮肤自己的
+   --diva-*（theme.css 定义在同一属性下），带同值兜底。控件、徽章、页签、表格
+   保持原尺寸与圆角，只把「纸」和「大表面」画成手绘的。 */
+html[data-dsh-skin="diva"] .dl .brand-mark{font-family:"Kaiti SC","STKaiti","KaiTi","楷体","Hannotate SC","Diva Lettering",Georgia,serif;background-image:var(--diva-gradient,linear-gradient(135deg,var(--dl-accent),var(--dl-accent-ink)));-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:var(--dl-accent)}
+html[data-dsh-skin="diva"] .dl .brand-mark-dot{-webkit-text-fill-color:transparent}
+html[data-dsh-skin="diva"] .dl .app-shell{background-image:var(--diva-watercolor,none)}
+html[data-dsh-skin="diva"] .dl .chat,html[data-dsh-skin="diva"] .dl .ledger,html[data-dsh-skin="diva"] .dl .chat-head,html[data-dsh-skin="diva"] .dl .tabs,html[data-dsh-skin="diva"] .dl .mobile-bar{background-color:transparent}
+/* 手绘边只落在「她」的气泡上。原来这条写的是 .bub，把「我」的气泡也刷成了白卡，
+   两边一样白，谁在说话就只剩左右位置可认——皮肤层不该覆盖「我的」那一侧。 */
+html[data-dsh-skin="diva"] .dl .msg:not(.msg--me) .bub{background:var(--dl-paper);box-shadow:0 0 0 1px var(--diva-rule-soft,rgba(120,86,62,.22));border-radius:15px 17px 14px 16px}
+html[data-dsh-skin="diva"] .dl dialog.claude-dialog{border-color:var(--diva-rule-soft,rgba(120,86,62,.22));border-radius:var(--diva-wobble-card,22px 26px 20px 25px);box-shadow:0 0 0 1px var(--diva-rule-soft,rgba(120,86,62,.22)),2px 3px 0 -1px var(--diva-lede,rgba(90,62,44,.16))}
+html[data-dsh-skin="diva"] .dl .panel,html[data-dsh-skin="diva"] .dl .history-banner{border-color:var(--diva-rule-soft,rgba(120,86,62,.22));border-radius:14px 16px 13px 15px;box-shadow:1px 2px 0 var(--diva-lede,rgba(90,62,44,.16))}
+html[data-dsh-skin="diva"] .dl .composer-box{background:var(--dl-paper);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,#ea5560) 22%,transparent);border-radius:22px;box-shadow:-8px 0 30px -10px rgb(255 149 56/.28),8px 3px 32px -10px rgb(255 92 138/.24),0 4px 16px -8px rgb(255 111 97/.18)}
+
+/* ── A厨：换下来那套纸墨赤陶面板的「风格」 ───────────────────────────────────
+   配色由皮肤 token 给（画布、卡片、赤陶、发丝线都回到旧值）；这里只把排版
+   补回来：分区标题回到衬线、二级控件的奶油底回到 layer-3。只有 A厨 下生效。 */
+html[data-dsh-skin="a-chu"] .dl{--font-display:"Georgia","Palatino Linotype","Times New Roman","Noto Serif SC","Songti SC",serif;--surface-warm:var(--dsw-alias-bg-layer-3,#e8e6dc)}
 body[data-ds-dark-theme] .dl-switch::after,body[data-ds-dark-theme] .dl-g-switch::after{background:var(--dl-ink-2)}
 body[data-ds-dark-theme] .dl-toast{box-shadow:0 12px 32px -18px rgb(0 0 0/.55)}
 /* 深色补漏（Task 3 的七处核对里，四处是浅色硬编码的兜底；只用母版 167-199 已定义的 token）*/
@@ -882,7 +1021,8 @@ const SKIN_CSS = `
   white-space: nowrap;
   transition: background-color var(--motion-fast) var(--ease-standard), color var(--motion-fast) var(--ease-standard);
 }
-.dl .segmented button[aria-pressed="true"]{
+.dl .segmented button[aria-pressed="true"],
+.dl .segmented.about-switch button[aria-selected="true"]{
   background: var(--surface);
   color: var(--fg);
   box-shadow: 0 0 0 1px var(--ring-warm), var(--elev-raised);
@@ -1047,12 +1187,14 @@ const SKIN_CSS = `
   background: var(--surface);
   border-right: 1px solid var(--border-soft);
 }
+/* 页头只留字标 + 状态 + 两枚动作。左右留白取 20px，和消息列、输入条同一条竖线；
+   高度仍和右栏页签同为 56px，两栏顶边不歪。 */
 .dl .chat-head{
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-height: 56px;
-  padding: var(--space-2) var(--space-6);
+  padding: var(--space-2) var(--space-5);
   background: var(--surface);
   border-bottom: 1px solid var(--border);
 }
@@ -1156,18 +1298,39 @@ const SKIN_CSS = `
   align-items: center;
   gap: var(--space-2);
 }
+/* 状态是「她还在不在」，不是一条判定：一个点加两个字，别用徽章的重量。 */
+.dl .chat-status{
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+}
+.dl .chat-status::before{
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.dl .chat-status--ok{ color: var(--success-ink); }
+.dl .chat-status--warn{ color: var(--warn-ink); }
 .dl .thread{
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: var(--space-6);
+  padding: var(--space-4) var(--space-5);
 }
 .dl .thread-inner{
   max-width: 65ch;
   margin-inline: auto;
   display: grid;
-  gap: var(--space-4);
+  gap: var(--space-3);
 }
+/* 一个人连着说两句时贴紧，换人说话才多留 6px：间距本身就成了「谁在说」。 */
+.dl .msg + .msg--me,
+.dl .msg--me + .msg{ margin-top: 6px; }
 .dl .fold-btn{
   display: inline-flex;
   align-items: center;
@@ -1208,23 +1371,57 @@ const SKIN_CSS = `
   gap: var(--space-2);
 }
 .dl .msg--me{ align-items: flex-end; }
+/* 气泡：14px / 1.7。14px 的中文行高给 1.7 才不挤；四角一样圆的盒子读起来是卡片，
+   不是一句话——左下/右下留一个 4px 的角当「嘴」，方向就是说话的人。 */
 .dl .bub{
   max-width: 88%;
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--radius-md);
-  background: var(--bg);
+  padding: 10px 14px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--surface);
   box-shadow: 0 0 0 1px var(--border-soft);
   color: var(--fg);
-  font-size: var(--text-base);
-  line-height: var(--leading-body);
+  font-size: var(--text-sm);
+  line-height: 1.7;
   overflow-wrap: anywhere;
 }
+/* 我的气泡读皮肤的品牌色：品牌色压 14% 在同色底上，换皮肤跟着换，也不至于
+   像一块贴上去的色卡。深色下同一个公式落在深底上，不会翻成一片亮粉。 */
 .dl .msg--me .bub{
-  background: var(--surface-warm);
-  box-shadow: 0 0 0 1px var(--ring-warm);
+  background: color-mix(in oklab, var(--accent) 14%, var(--surface));
+  box-shadow: 0 0 0 1px color-mix(in oklab, var(--accent) 26%, transparent);
   color: var(--fg);
+  border-radius: 14px 14px 4px 14px;
 }
 .dl .bub--wide{ width: 100%; max-width: 100%; }
+/* 正文里的小标题跟着 14px 走：19.5px 的 h1 塞进窄栏会把一句话读成两块。 */
+.dl .bub .dl-md :is(h1, h2, h3, h4, h5, h6){ font-size: 15px; }
+/* 她还在跑：聊天在 snapshot.running 时往流里挂一个 .msg > .bub.bub--typing，
+   三个空的 <i> 就是这里画的点。气泡沿用 .bub 的纸面与描边（皮肤改 .bub 时
+   这段跟着走，不用为亮色 / 深色各写一份），所以这里只管点本身。
+   2026-12-10 修：这三条原来只写在老世代的 .dl-typing 上，类名对不上，气泡就只
+   剩内边距和描边——一个什么都没有的白框。 */
+.dl .bub--typing{
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.dl .bub--typing i{
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--muted);
+  animation: dl-typing 1.15s infinite ease-in-out;
+}
+.dl .bub--typing i:nth-child(2){ animation-delay: .16s; }
+.dl .bub--typing i:nth-child(3){ animation-delay: .32s; }
+@keyframes dl-typing{
+  0%, 60%, 100%{ opacity: .22; transform: translateY(0); }
+  30%{ opacity: 1; transform: translateY(-3px); }
+}
+/* 关了动效就留三个常亮的点：状态还在，只是不呼吸。 */
+@media (prefers-reduced-motion: reduce){
+  .dl .bub--typing i{ animation: none; opacity: .55; }
+}
 /* Bidirectional context pills inside chat */.dl .msg-links{
   display: flex;
   flex-wrap: wrap;
@@ -1288,7 +1485,7 @@ const SKIN_CSS = `
   text-align: left;
 }
 /* Composer + Quick Prompts */.dl .composer{
-  padding: var(--space-3) var(--space-6) var(--space-4);
+  padding: var(--space-3) var(--space-5) var(--space-4);
   background: var(--surface);
   border-top: 1px solid var(--border);
 }
@@ -1326,7 +1523,7 @@ const SKIN_CSS = `
   display: flex;
   align-items: flex-end;
   gap: var(--space-2);
-  padding: var(--space-2) var(--space-3);
+  padding: 5px 5px 5px var(--space-3);
   border-radius: var(--radius-md);
   background: var(--bg);
   border: 1px solid var(--border-soft);
@@ -1339,26 +1536,17 @@ const SKIN_CSS = `
 }
 .dl .composer-box textarea{
   flex: 1;
-  min-height: 24px;
-  max-height: 112px;
-  padding: 4px 2px;
+  min-height: 22px;
+  max-height: 120px;
+  padding: 5px 2px;
   border: 0;
   background: transparent;
   resize: none;
-  font-size: var(--text-base);
-  line-height: 1.5;
+  font-size: var(--text-sm);
+  line-height: 1.6;
 }
 .dl .composer-box textarea:focus{ outline: none; box-shadow: none; }
 .dl .composer-box textarea::placeholder{ color: var(--muted); }
-.dl .composer-hint{
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2);
-  font-size: var(--text-xs);
-  color: var(--muted);
-}
-.dl .composer-shortcuts{ display: inline-flex; align-items: center; gap: 6px; }
 /* ── Right Pane (50%): Assistant Ledger ────────────────────── */.dl .ledger{
   min-width: 0;
   min-height: 0;
@@ -1859,6 +2047,13 @@ const SKIN_CSS = `
 .dl .hist-row + .hist-row{ border-top: 1px solid var(--border); }
 .dl .hist-row:hover{ background: var(--surface-warm); }
 .dl .hist-date{ font-variant-numeric: tabular-nums; color: var(--muted); font-size: var(--text-xs); }
+/* 列表到底的出口：14 天之外的日子不在这里铺，去月历翻。 */
+.dl .hist-more{
+  display: flex;
+  justify-content: flex-end;
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border);
+}
 /* Insights */.dl .insight{ padding: var(--space-4); display: grid; gap: 6px; }
 .dl .insight + .insight{ border-top: 1px solid var(--border); }
 .dl .insight-link{
@@ -1940,47 +2135,71 @@ const SKIN_CSS = `
   background: var(--accent);
   transition: width var(--motion-base) var(--ease-standard);
 }
-/* Task Table */.dl .tbl-wrap{ overflow-x: auto; }
-.dl .tbl{ width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
-.dl .tbl th{
-  padding: var(--space-2) var(--space-4);
-  text-align: left;
-  font-size: var(--text-xs);
-  font-weight: 500;
-  color: var(--muted);
-  background: var(--bg);
-  border-bottom: 1px solid var(--border-soft);
-  white-space: nowrap;
-}
-.dl .tbl td{
+/* Task Cards: 一条安排一张卡——状态、执行时间（下次 / 上次 / 计划）、描述、管理
+   分开摆；整卡可点开详情。 */
+.dl .task-list{ list-style: none; margin: 0; padding: 0; display: grid; }
+.dl .task-card{
+  display: grid;
+  gap: 6px;
   padding: var(--space-3) var(--space-4);
   border-top: 1px solid var(--border);
-  vertical-align: middle;
+  cursor: pointer;
+  transition: background-color var(--motion-fast) var(--ease-standard);
 }
-.dl .tbl tbody tr{ cursor: pointer; transition: background-color var(--motion-fast) var(--ease-standard); }
-.dl .tbl tbody tr:hover td{ background: var(--surface-warm); }
-.dl .tbl tbody tr.is-sel td{ background: var(--accent-soft); }
-.dl .tbl tbody tr.is-done .task-row-btn{ color: var(--muted); text-decoration: line-through; }
-.dl .tbl .num{ font-variant-numeric: tabular-nums; white-space: nowrap; }
-.dl .tbl th:nth-child(4),
-.dl .tbl td:nth-child(4){ text-align: right; }
-.dl .tbl-check-col{ width: 42px; padding-right: 0 !important; }
-.dl .inline-check{
-  width: 20px;
-  height: 20px;
-  border-radius: 6px;
-  border: 1px solid var(--ring-deep);
-  background: var(--surface);
+.dl .task-card:first-child{ border-top: 0; }
+.dl .task-card:hover{ background: var(--surface-warm); }
+.dl .task-card:focus-visible{ outline: 2px solid var(--dl-accent-line); outline-offset: -2px; }
+.dl .task-card.is-focus{ box-shadow: inset 0 0 0 2px var(--dl-accent-wash); }
+.dl .task-card-head{ display: flex; align-items: baseline; gap: var(--space-2); }
+.dl .task-card-head .task-row-btn{ flex: 1; min-width: 0; }
+.dl .task-card-head .badge{ flex: none; }
+.dl .task-card-head .row-flag{ flex: none; margin: 0; align-self: center; }
+.dl .task-facts{
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-4);
+  margin: 0;
+  font-size: var(--text-xs);
+  font-variant-numeric: tabular-nums;
+}
+.dl .task-facts > div{ display: inline-flex; align-items: baseline; gap: 6px; min-width: 0; max-width: 100%; }
+.dl .task-facts dt{ flex: none; color: var(--muted); }
+.dl .task-facts dd{ margin: 0; min-width: 0; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl .task-desc{
+  margin: 0;
+  font-size: var(--text-xs);
+  line-height: 1.6;
+  color: var(--dl-ink-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.dl .task-actions{ display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+/* 为你推荐：只把一句提示词填进输入框，不是任务。 */
+.dl .reco-grid{
   display: grid;
-  place-items: center;
-  color: var(--accent-on);
+  grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
+  gap: var(--space-2);
+  padding: var(--space-3);
+}
+.dl .reco{
+  display: grid;
+  gap: 3px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  text-align: left;
   transition: background-color var(--motion-fast) var(--ease-standard), border-color var(--motion-fast) var(--ease-standard);
 }
-.dl .inline-check:hover{ border-color: var(--accent); }
-.dl .inline-check[aria-checked="true"]{
-  background: var(--accent);
-  border-color: var(--accent);
-}
+.dl .reco:hover{ border-color: var(--dl-accent-line); background: var(--dl-accent-wash); }
+.dl .reco:focus-visible{ outline: 2px solid var(--dl-accent-line); outline-offset: 2px; }
+.dl .reco-title{ font-size: var(--text-sm); font-weight: 600; color: var(--fg); }
+.dl .reco-desc{ font-size: var(--text-xs); line-height: 1.5; color: var(--muted); }
+/* 没有输入框通道时推荐项只是说明文字：不给可点的假象。 */
+.dl .reco[data-disabled="true"]{ cursor: default; }
+.dl .reco[data-disabled="true"]:hover{ border-color: var(--border-soft); background: var(--bg); }
 .dl .task-row-btn{
   display: block;
   width: 100%;
@@ -1990,6 +2209,136 @@ const SKIN_CSS = `
   text-align: left;
   font-weight: 500;
   color: var(--fg);
+}
+/* ── 关于她 / 生活（2026-12-10）─────────────────────────────────────────────
+   关于她：头像 + 名字 + 一排选择器，下面同一位置只开一栏（悄悄话 / 任务 / 日记）。
+   任务是真数据，整页压成窄栏；另外两栏没有数据源，用虚线占位卡说真话。
+   生活：持久化 + 待办两段，任务卡排列，先摆骨架占位卡（静态灰条，不放假数据）。
+   只加类，颜色全读上一层 token。 */
+.dl .about-stack{ gap: var(--space-4); }
+.dl .about-hero{
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  padding: var(--space-3) 0 var(--space-4);
+  border-bottom: 1px solid var(--border-soft);
+  text-align: center;
+}
+.dl .about-avatar{
+  display: grid;
+  place-items: center;
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  border: 1px solid var(--dl-accent-line);
+  background: var(--dl-accent-wash);
+  color: var(--dl-accent-ink);
+  box-shadow: var(--dl-shadow-sm);
+}
+.dl .about-avatar svg{ display: block; }
+.dl .about-name{
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  color: var(--fg);
+}
+/* 那一排选择器：复用窄栏「对话 / 台账」的 segmented，只把两列换成三列，
+   选中态从 aria-pressed 换成页签的 aria-selected（下面那条规则一起管）。
+   同页的切换控件长一个样，不另造一套观感。 */
+.dl .segmented.about-switch{ grid-template-columns: repeat(3, auto); margin-top: var(--space-1); }
+.dl .segmented.about-switch button:hover{ color: var(--fg); }
+/* 一次只开一栏：三块同位置叠放，非当前块 hidden（切栏不重建组件、任务不重跑读取）。
+   about-col 自带 display，母版把全局 [hidden] 收窄成 .dl[hidden]，这里自己让开。 */
+.dl .about-body{ display: grid; gap: var(--space-4); min-width: 0; }
+.dl .about-col{ min-width: 0; display: grid; gap: var(--space-2); align-content: start; }
+.dl .about-col[hidden]{ display: none; }
+.dl .about-col .sec{ flex-wrap: wrap; }
+.dl .about-col .sec h2{ font-size: 20px; }
+.dl .about-card{
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  padding: var(--space-3);
+  border-style: dashed;
+  border-color: var(--dl-rule-strong);
+  background: transparent;
+  box-shadow: none;
+}
+.dl .about-note{ margin: 0; font-size: var(--text-xs); line-height: 1.65; color: var(--muted); }
+/* 任务列：列表 / 详情两栈都在栏内，不接管滚动，也不套整页的 720 列宽。 */
+.dl .about-task-body{ min-width: 0; display: grid; gap: var(--space-3); }
+.dl .about-task-body .pane-stack{ max-width: none; gap: var(--space-3); }
+.dl .about-task-head{ display: grid; gap: 6px; }
+.dl .about-task-tools{ display: flex; flex-wrap: wrap; gap: 4px; }
+.dl .about-task-tools .btn{ padding-inline: 9px; }
+/* 刷新是动作，不是第三个筛选项：靠右站。 */
+.dl .about-task-tools #btn-task-refresh{ margin-left: auto; }
+.dl .about-task-body .task-card{ padding: var(--space-2) var(--space-3); }
+.dl .about-task-body .task-facts{ display: grid; gap: 2px; }
+.dl .about-task-body .task-facts > div{
+  display: grid;
+  grid-template-columns: 4.4em minmax(0, 1fr);
+  gap: 4px;
+}
+.dl .about-task-body .task-facts dd{ white-space: normal; overflow-wrap: anywhere; }
+.dl .about-task-body .task-actions{ gap: 4px; }
+/* 删除是危险动作：窄栏里靠右站、常态就用危险色（确认态整键变红，不再叠色）。 */
+.dl .about-task-body .task-actions .task-remove{ margin-left: auto; }
+.dl .about-task-body .task-actions .task-remove:not([data-remove-armed]){ color: var(--dl-danger); }
+/* 读不到 / 空态在窄栏里收一档：三列栅格换成图标 + 正文，尾部按钮另起一行。 */
+.dl .about-task-body .row{ grid-template-columns: 24px minmax(0, 1fr); gap: var(--space-2); padding: var(--space-3); }
+.dl .about-task-body .row-end{ grid-column: 1 / -1; }
+.dl .about-task-body .row-title{ font-size: 15px; }
+.dl .about-task-body .empty-state{ padding: var(--space-5) var(--space-2); }
+/* 详情：kv 在窄栏改成单列，标题降一档；表单照常可填。 */
+.dl .about-task-body .det-card{ padding: var(--space-3); gap: var(--space-4); }
+.dl .about-task-body .det-top{ gap: 6px; }
+.dl .about-task-body .det-title{ font-size: 18px; }
+.dl .about-task-body .kv{ grid-template-columns: minmax(0, 1fr); gap: 2px; }
+.dl .about-task-body .kv dt{ padding-top: var(--space-2); }
+/* 为你推荐：窄栏里收进一个可展开的小节，默认折叠。 */
+.dl .about-reco{
+  border: 1px solid var(--border-soft);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  overflow: hidden;
+}
+.dl .about-reco > summary{
+  cursor: pointer;
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--fg-2);
+  list-style: none;
+}
+.dl .about-reco > summary::-webkit-details-marker{ display: none; }
+.dl .about-reco > summary::after{ content: '▾'; float: right; color: var(--muted); }
+.dl .about-reco[open] > summary::after{ content: '▴'; }
+.dl .about-reco .reco-grid{ grid-template-columns: minmax(0, 1fr); padding: var(--space-2); }
+.dl .about-reco .source-strip-meta{ padding: 0 var(--space-3) var(--space-3); }
+/* 生活：两段任务卡排列，先摆占位卡（虚线框 + 「占位」标 + 静态灰条，
+   不做闪烁动画——这里不是加载中，是还没有数据）。 */
+.dl .life-stack{ gap: var(--space-8); }
+.dl .life-stack .sec h2{ font-size: 20px; }
+.dl .life-list{ list-style: none; margin: 0; padding: var(--space-3); display: grid; gap: var(--space-2); }
+.dl .life-card{
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px dashed var(--dl-rule-strong);
+  border-radius: var(--radius-sm);
+}
+.dl .life-card.is-placeholder{ pointer-events: none; }
+.dl .life-skel{ display: block; height: 10px; border-radius: 999px; background: var(--dl-paper-3); }
+.dl .life-skel-title{ width: 42%; height: 12px; }
+.dl .life-skel-note{ width: 68%; }
+/* 深色下这两层容器线本来就淡：占位框再提一档，位置不变。 */
+body[data-ds-dark-theme] .dl .about-card,
+body[data-ds-dark-theme] .dl .life-card.is-placeholder{
+  border-color: color-mix(in oklab, var(--dl-rule-strong) 55%, var(--dl-ink-3));
 }
 /* Drill-down detail panel */.dl .det-card{ padding: var(--space-6); display: grid; gap: var(--space-5); }
 .dl .det-top{
@@ -2281,6 +2630,32 @@ const SKIN_CSS = `
   color: var(--fg);
   font-variant-numeric: tabular-nums;
 }
+/* 月份是一组控件：‹‹ ‹ 标题 › ››。按钮尺寸与日期条的 .date-step-btn 同档，
+   标题留住一个月的宽度，翻月时箭头不左右跳。 */
+.dl .cal-nav{
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.dl .cal-nav .cal-month-title{
+  min-width: 8.2em;
+  text-align: center;
+}
+.dl .cal-step-btn{
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--fg-2);
+  transition: background-color var(--motion-fast) var(--ease-standard);
+}
+.dl .cal-step-btn:hover:not(:disabled){ background: var(--surface-warm); color: var(--fg); }
+.dl .cal-step-btn:focus-visible{ outline: none; box-shadow: var(--focus-ring); }
 .dl .cal-legend{
   display: flex;
   flex-wrap: wrap;
@@ -2550,8 +2925,7 @@ const SKIN_CSS = `
     gap: var(--space-2);
     flex-wrap: wrap;
   }
-.dl .chat-head .brand-wrap,
-.dl .chat-head .brand-sub{ display: none; }
+.dl .chat-head .brand-wrap{ display: none; }
 .dl .chat-head .fold-btn{
     min-height: 30px;
     padding: 0 var(--space-3);
@@ -2565,7 +2939,6 @@ const SKIN_CSS = `
 .dl .chat-head,
 .dl .stage-bar,
 .dl .tabs{ padding-inline: var(--space-3); }
-.dl #btn-cmd-open kbd{ display: none; }
 .dl .thread,
 .dl .pane,
 .dl .composer{ padding-inline: var(--space-3); }
@@ -2579,7 +2952,6 @@ const SKIN_CSS = `
     margin-top: var(--space-1);
   }
 .dl .news-foot{ flex-direction: column; align-items: flex-start; }
-.dl .composer-hint{ display: none; }
 .dl .cal-cell{ min-height: 62px; padding: 4px; }
 .dl .cal-pill{ font-size: 10px; padding: 1px 3px; }
 }
@@ -4383,6 +4755,9 @@ const SPRITE_ICONS = [
   ['i-chev', ['M6.4 9.2 12 14.8l5.6-5.6']],
   ['i-chev-r', ['M9.2 6.4 14.8 12l-5.6 5.6']],
   ['i-chev-l', ['M14.8 6.4 9.2 12l5.6 5.6']],
+  /* 双箭头：月历「上一年 / 下一年」。和单箭头同一套笔画，只是并排两笔。 */
+  ['i-chev-ll', ['M15.6 6.4 10 12l5.6 5.6', 'M10.2 6.4 4.6 12l5.6 5.6']],
+  ['i-chev-rr', ['M8.4 6.4 14 12l-5.6 5.6', 'M13.8 6.4 19.4 12l-5.6 5.6']],
   ['i-spark', ['M12 4.2l1.9 4.9 4.9 1.9-4.9 1.9L12 17.8l-1.9-4.9L5.2 11l4.9-1.9z', 'M18.4 16.6l.7 1.7 1.7.7-1.7.7-.7 1.7-.7-1.7-1.7-.7 1.7-.7z']],
   ['i-goal', [], [[12, 12, 7.8], [12, 12, 3.1]]],
   ['i-refresh', ['M19.2 12a7.2 7.2 0 1 1-2.4-5.4', 'M19.4 4.6v4.6h-4.6']],
@@ -4592,7 +4967,8 @@ function ChatPane(props) {
         return renderMarkdown(segment.text, item.key + '-md-' + at);
       })));
   };
-  /* 页头照母版：品牌心 + diva. 字标 + 「日常助手」副标题，右边是状态与新建聊天。 */
+  /* 页头只留字标、状态、两枚动作：副标题和键帽都撤了——这一段是看对话的地方，
+     不是操作台。⌘K 仍然可用，只是不摆在脸上。 */
   return h('section', { className: 'chat', 'aria-label': '和 Diva 对话' },
     h('header', { className: 'chat-head' },
       h('span', { className: 'brand-wrap' },
@@ -4600,26 +4976,24 @@ function ChatPane(props) {
         h('span', { className: 'brand-mark' },
           CHAT.brand,
           h('span', { className: 'brand-mark-dot', 'aria-hidden': 'true' }, '.'))),
-      h('span', { className: 'brand-sub' }, '日常助手'),
       h('div', { className: 'chat-head-end' },
-        h('span', { className: reachable ? 'badge badge--ok' : 'badge badge--warn', role: 'status' }, status),
-        /* 真假两条路都通：⌘K 在真宿主注册全局键，这里留一枚看得见的键（R6：键必须有用）。 */
+        h('span', { className: reachable ? 'chat-status chat-status--ok' : 'chat-status chat-status--warn', role: 'status' }, status),
         h('button', {
           type: 'button',
           className: 'btn btn--ghost btn--compact',
-          /* 母版那条窄宽规则按 id 收键帽（`.dl #btn-cmd-open kbd`），光有 data-dl 收不起来。 */
           id: 'btn-cmd-open',
           'data-dl': 'cmd-open',
-          title: '检索与跳转（⌘K）',
+          title: '检索与跳转',
+          'aria-label': '检索与跳转',
           onClick: () => { if (typeof onOpenCmd === 'function') onOpenCmd(); },
-        }, icon('i-search', 14), h('span', null, '检索'), h('kbd', { className: 'kbd-hint' }, '⌘K')),
+        }, icon('i-search', 14), h('span', null, '检索')),
         h('button', {
           type: 'button',
           className: 'btn btn--secondary btn--compact',
           title: CHAT.newChatHint,
           disabled: !reachable || thread.length === 0,
           onClick: newChat,
-        }, icon('plus'), h('span', null, CHAT.newChat)),
+        }, icon('i-plus'), h('span', null, CHAT.newChat)),
         snapshot.running
           ? h('button', { type: 'button', className: 'btn btn--secondary btn--compact', onClick: stop }, CHAT.stop)
           : null)),
@@ -4638,7 +5012,7 @@ function ChatPane(props) {
             className: 'fold-btn',
             'aria-expanded': String(unfolded),
             onClick: () => setUnfolded((value) => !value),
-          }, icon('chev', 12), h('span', null, unfolded ? CHAT.foldLess : CHAT.foldMore(folded.length)))),
+          }, icon('i-chev', 12), h('span', null, unfolded ? CHAT.foldLess : CHAT.foldMore(folded.length)))),
 
         unfolded ? folded.map(bubble) : null,
 
@@ -4653,7 +5027,12 @@ function ChatPane(props) {
 
         reachable && snapshot.running
           ? h('div', { className: 'msg' },
-            h('div', { className: 'bub bub--typing', title: CHAT.typing }, h('i'), h('i'), h('i')))
+            h('div', {
+              className: 'bub bub--typing',
+              title: CHAT.typing,
+              role: 'status',
+              'aria-label': CHAT.typing,
+            }, h('i'), h('i'), h('i')))
           : null,
 
         failure === '' ? null : h('div', { className: 'dl-msg-error', role: 'alert' }, CHAT.sendFailed + failure))),
@@ -4685,10 +5064,7 @@ function ChatPane(props) {
             'aria-label': CHAT.send,
             disabled: !reachable || draft.trim() === '',
             onClick: send,
-          }, icon('send', 14), h('span', null, CHAT.send))),
-        h('div', { className: 'composer-hint' },
-          h('span', { className: 'composer-shortcuts' },
-            h('kbd', null, 'Enter'), ' 发送 · ', h('kbd', null, 'Shift+Enter'), ' 换行')))));
+          }, icon('i-send', 14), h('span', null, CHAT.send))))));
 }
 
 /* ── 右栏：Today / 任务 / 悄悄话 ─────────────────────────────────────────────
@@ -4851,6 +5227,7 @@ function TodayView({ today, date, onDate, onOpenCalendar, onRefresh, onScan, onB
     brief, data, now, histOpen,
     onToggleHist: () => setHistOpen(!histOpen),
     onDate,
+    onOpenCalendar,
   }));
   /* 新闻与「想了解」是未接入的通道，不是「正在读」：读盘中也不改口、不摆骨架。 */
   const newsContent = empty('还没有新闻抓取通道，这一栏不摆假新闻。');
@@ -4991,7 +5368,7 @@ const SOURCE_ICON = {
  * 时间线的重复单元是 `ul.tl > li`（time + span(b 标题 + 摘要 + 为什么推给你/依据)）；
  * 历史按天一行，点一行切到那天。没有可写的东西时只说一句空态。
  */
-function briefTree({ brief, data, now, histOpen, onToggleHist, onDate }) {
+function briefTree({ brief, data, now, histOpen, onToggleHist, onDate, onOpenCalendar }) {
   const h = createEl;
   const digest = brief === null ? [] : brief.digest;
   const stampValue = brief === null ? null : (brief.digestRanAt === null ? brief.ranAt : brief.digestRanAt);
@@ -5061,7 +5438,16 @@ function briefTree({ brief, data, now, histOpen, onToggleHist, onDate }) {
         key: 'hist-' + day.date, type: 'button', className: 'hist-row', onClick: () => onDate(day.date),
       }, h('span', { className: 'hist-date' }, dayHeading(day.date, now)),
       h('span', { className: 'badge badge--plain' }, day.cards.length + ' 张'),
-      icon('i-chev-r', 12)))));
+      icon('i-chev-r', 12))),
+      /* 宿主只往回带 14 天（HISTORY_LIMIT），列表到这里就到底了：
+         给一条去月历的路，比在列表里铺更多天便宜，也不放大一次请求。 */
+      typeof onOpenCalendar === 'function'
+        ? h('div', { key: 'hist-more', className: 'hist-more' },
+          h('button', {
+            type: 'button', className: 'btn btn--ghost btn--compact', id: 'btn-hist-calendar',
+            onClick: onOpenCalendar,
+          }, icon('i-cal', 13), h('span', null, '翻月历看更早的日期')))
+        : null));
   }
   return nodes;
 }
@@ -5266,7 +5652,10 @@ function statusPill(status) {
    所以这里也带一份同一份 CSS；`--dl-*` 变量定义在 `.dl` 上，根元素必须同时挂 `dl`，
    `.dl-assist` 才有画布色、发丝线和字号。 */
 function AssistantShell(h, children) {
+  /* 个人助手是另一个主面板，日常那棵树里的 sprite 母版它拿不到：
+     不在这里挂一份，失败态 `.ico-tile` 的警告图标就是空的。 */
   return h('div', { className: 'dl' },
+    h(Sprite, null),
     h('div', { className: 'dl-assist' }, h('div', { className: 'dl-assist-inner' }, children)),
     h('style', { 'data-plugin': 'dsh-daily' }, CSS));
 }
@@ -5450,6 +5839,9 @@ function AssistantPage() {
   const [message, setMessage] = useState(null);
   const [problems, setProblems] = useState([]);
   const [dismissingInsight, setDismissingInsight] = useState(null);
+  /* 悄悄话 2026-12-10 从日常搬进来，追溯也跟着进来（它只从悄悄话行打开）。
+     与下面三条 early return 无关，所以 hook 必须留在最顶层。 */
+  const [trace, setTrace] = useState(null);
   const dirtyRef = useRef(false);
 
   useEffect(() => {
@@ -5558,14 +5950,25 @@ function AssistantPage() {
 
   const config = draft;
 
+  /* 悄悄话（2026-12-10 从「日常 › 悄悄话」整页搬来）：同一份 `WhisperView`，数据仍走
+     `/dsh-assistant/api/whispers`。**它不依赖 dsh-daily 的 config**，所以三个分支都挂——
+     配置读不到时也照常能看、能决定，不跟着一起消失。 */
+  const whisperBlock = h(WhisperView, { onOpenTrace: setTrace });
+  const traceLayer = trace === null
+    ? null
+    : h(TracePanel, { key: trace.type + ':' + trace.id, entry: trace, onClose: () => setTrace(null) });
+  /* 追溯是浮层，挂在 `.dl` 里才取得到 token；三个分支共用这一个出口。 */
+  const shell = (children) => AssistantShell(h, [...children, traceLayer]);
+
   if (data.state === 'loading') {
-    return AssistantShell(h, [
+    return shell([
       h('div', { className: 'dl-assist-head' }, h('span', { className: 'dl-assist-title' }, '个人助手')),
       h('p', { className: 'dl-assist-hint' }, '正在读配置…'),
+      whisperBlock,
     ]);
   }
   if (config === null) {
-    return AssistantShell(h, [
+    return shell([
       h('div', { className: 'dl-assist-head' },
         h('span', { className: 'dl-assist-title' }, '个人助手'),
         h('span', { className: 'dl-assist-pill', 'data-tone': 'danger' }, '读不到配置')),
@@ -5573,6 +5976,7 @@ function AssistantPage() {
         h('p', { className: 'dl-assist-hint' }, '可能是 dsh-daily 的宿主半边没起来，或 DSH_HOME 里还没有 daily 目录。刷新页面再试一次。'),
         h('p', { className: 'dl-assist-hint' }, '每天自动梳理是靠宿主跑的；面板读不到配置时，它也不会替你猜默认值。')
       ]),
+      whisperBlock,
     ]);
   }
 
@@ -5590,7 +5994,7 @@ function AssistantPage() {
     onChange: (event) => onInput(Number(event.target.value)),
   });
 
-  return AssistantShell(h, [
+  return shell([
     h('div', { className: 'dl-assist-head' },
       h('span', { className: 'dl-assist-title' }, '个人助手'),
       h('span', { className: 'dl-assist-sub' }, '管理每日简报和后台运行'),
@@ -5622,6 +6026,10 @@ function AssistantPage() {
           h('button', { type: 'button', className: 'dl-btn dl-btn--ghost', onClick: save, disabled: saving || !dirty }, saving ? '保存中…' : (dirty ? '保存修改' : '没有改动')),
           h('span', { className: 'dl-assist-hint' }, data.present ? '' : '还没有配置文件，保存后生成'))
       ]),
+
+      /* 悄悄话（2026-12-10 从日常整页搬来）：放在总览之后、了解用户之前——
+         它是这一页唯一「要你决定」的块，别埋到只读的记忆诊断后面。 */
+      whisperBlock,
 
       assistSection(h, 'insight', '了解用户', (config.userInsight?.workspaceIds ?? []).length + ' 个工作区', [
         h('label', { className: 'dl-assist-check' },
@@ -5770,9 +6178,12 @@ function AssistantIcon(props) {
    数据只在读取时存在组件的 state 里，不写盘、不碰 ActMem。 */
 
 const ASSIST_API = '/dsh-assistant/api';
+const DAILY_API = '/dsh-daily/api';
 
-/** GET/POST 一个助手接口。永远返回结果对象，不抛。 */
-async function assistCall(path, body) {
+/** GET/POST 一个宿主接口。永远返回结果对象，不抛。
+    `base` 分两个前缀：助手投影走 `/dsh-assistant/api`，日常自己的看板走
+    `/dsh-daily/api`；信封与错误形状两边同一套，所以只留一个实现。 */
+async function apiCall(base, path, body) {
   const scope = typeof window === 'undefined' ? null : window;
   if (scope === null || typeof scope.fetch !== 'function') {
     return { ok: false, status: 0, code: 'no_host', message: '宿主没有响应：这个页面没连到宿主。' };
@@ -5782,7 +6193,7 @@ async function assistCall(path, body) {
     : { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' };
   let reply;
   try {
-    reply = await scope.fetch(ASSIST_API + path, init);
+    reply = await scope.fetch(base + path, init);
   } catch {
     return { ok: false, status: 0, code: 'unreachable', message: '宿主没响应或接口不可达。' };
   }
@@ -5804,6 +6215,9 @@ async function assistCall(path, body) {
     : 'HTTP ' + status;
   return { ok: false, status, code, message };
 }
+
+const assistCall = (path, body) => apiCall(ASSIST_API, path, body);
+const dailyCall = (path, body) => apiCall(DAILY_API, path, body);
 
 /** 三态读取：组件每次挂载、每次 refresh 都重新问宿主。 */
 function useAssistPage(load) {
@@ -5871,7 +6285,45 @@ function paneBody(h, options) {
    `/days` 读不到时不画空网格（R7：失败不冒充空），换成 `today.data.history` 的历史翻阅
    列表 + 原因 + 重试：能翻。
 
-   月视图只画点，要点开那天的内容走既有链路（`onPick` → 回到 Today 并换日期）。 */
+   月视图只画点，要点开那天的内容走既有链路（`onPick` → 回到 Today 并换日期）。
+
+   月份可以前后翻（月 / 年两组箭头）：翻月只是把「选中的那天」挪到目标月，
+   `month` 由它派生，effect 就按新月份重取 `/days`——不新增取数路径。 */
+
+/* 翻月是纯字符串算术：不碰 UTC，也不让两位年被 `new Date(≤99, …)` 当成 19xx。
+   日号保留（31 号翻到 2 月取 28/29），越界夹在 1000-01～9999-12，
+   保证 `/days?month=` 永远收到合法的 `YYYY-MM`。 */
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+function daysInMonthOf(year, month) {
+  if (month === 2) return (year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)) ? 29 : 28;
+  return MONTH_DAYS[month - 1];
+}
+
+/** `'YYYY-MM'` ± n 月 → `'YYYY-MM'`；形状不对原样返回，越界夹到 1000-01 / 9999-12。 */
+function shiftMonth(month, delta) {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(typeof month === 'string' ? month : '');
+  if (match === null) return typeof month === 'string' ? month : '';
+  const step = Number(delta);
+  if (!Number.isFinite(step)) return match[1] + '-' + match[2];
+  const low = 1000 * 12;
+  const high = 9999 * 12 + 11;
+  const index = Math.min(high, Math.max(low, Number(match[1]) * 12 + (Number(match[2]) - 1) + Math.trunc(step)));
+  const year = Math.floor(index / 12);
+  const mon = index % 12 + 1;
+  return String(year).padStart(4, '0') + '-' + String(mon).padStart(2, '0');
+}
+
+/** `'YYYY-MM-DD'` ± n 月 → `'YYYY-MM-DD'`；日号超界取当月最后一天，形状不对原样返回。 */
+function shiftDateByMonths(date, delta) {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.exec(typeof date === 'string' ? date : '');
+  if (match === null) return typeof date === 'string' ? date : '';
+  const month = shiftMonth(match[1] + '-' + match[2], delta);
+  const monthMatch = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+  if (monthMatch === null) return date;
+  const last = daysInMonthOf(Number(monthMatch[1]), Number(monthMatch[2]));
+  return month + '-' + String(Math.min(Number(match[3]), last)).padStart(2, '0');
+}
 
 /** 42 格、周一起算：`{iso, num, out, isToday, selected}`。用本地日历算，不碰 UTC 字符串。 */
 function calCellsOf(options) {
@@ -5970,7 +6422,7 @@ function calPillsOf(day) {
 function CalendarDialog(props) {
   const { createElement: h, useState, useEffect } = useReact();
   const { open, selected, today: todayView, onClose, onPick } = props;
-  /* 停在日历里看的那一天：跟着外面选的日期走，点格子就地换，不换月（母版没有翻月键）。 */
+  /* 停在日历里看的那一天：跟着外面选的日期走；点格子就地换，翻月/翻年也挪它。 */
   const [focusIso, setFocusIso] = useState(null);
   /* 关着的时候不认「上次点过的格子」：**首帧**就是页面当前选中的那天（以及那个月），
      不用等 effect 把状态复位完——跨月重开也就不会闪一帧旧月网格。 */
@@ -5978,6 +6430,32 @@ function CalendarDialog(props) {
   const month = focus.slice(0, 7);
   const [view, setView] = useState({ state: 'idle', days: null, error: null });
   const [attempt, setAttempt] = useState(0);
+
+  /* 翻月只有一个动作：把 focus 挪到目标月，月份由它派生，读取 effect 跟着换月。
+     形状不对（理论上不会发生）就不动，免得把空月份送进 `/days`。 */
+  const step = (months) => {
+    const next = shiftDateByMonths(focus, months);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(next)) setFocusIso(next);
+  };
+  /* 月份标题是控件不是纯文字：‹‹ ‹ 标题 › ››，与日期条同一套笔画与尺寸。 */
+  const monthNav = h('div', { className: 'cal-nav', role: 'group', 'aria-label': '切换月份' },
+    h('button', {
+      type: 'button', className: 'cal-step-btn', id: 'btn-cal-prev-year',
+      'aria-label': '上一年', title: '上一年', onClick: () => step(-12),
+    }, icon('i-chev-ll', 13)),
+    h('button', {
+      type: 'button', className: 'cal-step-btn', id: 'btn-cal-prev-month',
+      'aria-label': '上个月', title: '上个月', onClick: () => step(-1),
+    }, icon('i-chev-l', 13)),
+    h('span', { className: 'cal-month-title', id: 'cal-month-title' }, monthTitleOf(month)),
+    h('button', {
+      type: 'button', className: 'cal-step-btn', id: 'btn-cal-next-month',
+      'aria-label': '下个月', title: '下个月', onClick: () => step(1),
+    }, icon('i-chev-r', 13)),
+    h('button', {
+      type: 'button', className: 'cal-step-btn', id: 'btn-cal-next-year',
+      'aria-label': '下一年', title: '下一年', onClick: () => step(12),
+    }, icon('i-chev-rr', 13)));
 
   /* 复位放在「关」这一侧：关掉就清掉选中的格子，下一次打开的状态本来就是干净的。
      不然点过 12 月某格 → 关掉 → ‹ › 挪到 10 月 → 再打开，右栏还停在 12 月。 */
@@ -6012,12 +6490,15 @@ function CalendarDialog(props) {
 
   const cellOf = (cell) => {
     if (cell.out === true) {
-      return h('div', {
+      /* 相邻月的格子也点得动：点它就翻到那个月（以前是 aria-hidden 的死块）。 */
+      return h('button', {
         key: cell.iso,
+        type: 'button',
         className: 'cal-cell is-out',
         'data-dl': 'cal-cell',
         'data-cal-iso': cell.iso,
-        'aria-hidden': 'true',
+        'aria-label': dayHeading(cell.iso, new Date()) + '（非本月，点开跳到那个月）',
+        onClick: () => setFocusIso(cell.iso),
       }, h('div', { className: 'cal-cell-top' }, h('span', { className: 'cal-num' }, String(cell.num))));
     }
     const day = byDate.get(cell.iso);
@@ -6091,10 +6572,10 @@ function CalendarDialog(props) {
   const history = todayView !== null && todayView !== undefined && todayView.data !== null
     && Array.isArray(todayView.data.history) ? todayView.data.history : [];
 
-  /* 读不到月视图：不画空网格，换成能翻的历史列表 + 原因 + 重试。 */
+  /* 读不到月视图：不画空网格，换成能翻的历史列表 + 原因 + 重试；月份照样翻得动。 */
   const fallback = h('div', { className: 'cal-main', 'data-dl': 'cal-fallback' },
     h('div', { className: 'cal-toolbar' },
-      h('span', { className: 'cal-month-title' }, monthTitleOf(month)),
+      monthNav,
       h('span', { className: 'source-strip-meta' }, '月视图没读到')),
     h('p', { className: 'dl-assist-msg', 'data-tone': 'bad' }, '月视图没读到：' + String(view.error ?? '宿主没响应。')),
     h('div', { className: 'cal-toolbar' },
@@ -6103,7 +6584,7 @@ function CalendarDialog(props) {
         className: 'btn btn--secondary btn--compact',
         onClick: () => setAttempt((value) => value + 1),
       }, '再试一次'),
-      h('span', { className: 'dl-assist-hint' }, '下拉里是宿主给过的历史日期，可以照常翻。')),
+      h('span', { className: 'dl-assist-hint' }, '下面列的是宿主给过的历史日期，可以照常翻。')),
     history.length === 0
       ? h('div', { className: 'empty-state' }, '宿主还没给可翻的历史日期。')
       : h('div', { className: 'panel' },
@@ -6125,7 +6606,7 @@ function CalendarDialog(props) {
       body = h('div', { className: 'cal-layout' },
         h('div', { className: 'cal-main' },
           h('div', { className: 'cal-toolbar' },
-            h('span', { className: 'cal-month-title' }, monthTitleOf(month)),
+            monthNav,
             h('div', { className: 'cal-legend' },
               /* 图例与格子上的 pill 用**同一套词**，也**同一种颜色**：红=要人 / 灰=推荐 /
                  黄=告警 / 绿=有简报。绿是母版给「已生成简报」的，只许这一个意思。 */
@@ -6144,8 +6625,7 @@ function CalendarDialog(props) {
         inspector);
     } else {
       body = h('div', { className: 'cal-main' },
-        h('div', { className: 'cal-toolbar' },
-          h('span', { className: 'cal-month-title' }, monthTitleOf(month))),
+        h('div', { className: 'cal-toolbar' }, monthNav),
         paneBody(h, { view: { state: 'loading' } }));
     }
   }
@@ -6332,6 +6812,99 @@ const SCHEDULE_STATE = {
 /** 契约 §9 冻的五个安排态词；宿主给别的词不算。 */
 const HOST_SCHEDULE_STATE = new Set(['scheduled', 'paused', 'cancelled', 'succeeded', 'missed']);
 
+/* 类型与「上次运行结果」都是宿主的原词，页面只翻成一看就懂的中文；
+   词表外的值原样显示，不猜成「成功」或「失败」。 */
+const KIND_LABEL = { reminder: '提醒', routine: '例行', autonomous: '自主' };
+const LAST_RUN_LABEL = {
+  delivered: '已投递',
+  dispatched: '已派工',
+  fallback: '兜底补发',
+  blocked: '没送出去',
+  duplicate: '重复，没再发',
+  missed: '错过',
+};
+const WEEKDAY_LABEL = ['一', '二', '三', '四', '五', '六', '日'];
+
+/** 规则 → 一句人话（卡片上的「计划」那一格）。认不出的规则写「规则没给出」，不猜。 */
+function scheduleRuleTextOf(rule) {
+  if (rule === null || typeof rule !== 'object' || typeof rule.type !== 'string') return '规则没给出';
+  switch (rule.type) {
+    case 'at':
+      return typeof rule.at === 'string' && rule.at !== '' ? '单次 ' + clockLabel(rule.at) : '规则没给出';
+    case 'daily':
+      return typeof rule.time === 'string' && rule.time !== '' ? '每天 ' + rule.time.slice(0, 5) : '规则没给出';
+    case 'weekly': {
+      const days = Array.isArray(rule.weekdays)
+        ? rule.weekdays.filter((day) => Number.isInteger(day) && day >= 1 && day <= 7)
+        : [];
+      const time = typeof rule.time === 'string' && rule.time !== '' ? rule.time.slice(0, 5) : '';
+      return days.length === 0 || time === ''
+        ? '规则没给出'
+        : '每周' + days.map((day) => WEEKDAY_LABEL[day - 1]).join('·') + ' ' + time;
+    }
+    case 'every': {
+      const seconds = Number(rule.seconds);
+      if (!Number.isFinite(seconds) || seconds < 1) return '规则没给出';
+      if (seconds % 3600 === 0) return '每 ' + (seconds / 3600) + ' 小时';
+      if (seconds % 60 === 0) return '每 ' + (seconds / 60) + ' 分钟';
+      return '每 ' + seconds + ' 秒';
+    }
+    case 'cron':
+      return typeof rule.expression === 'string' && rule.expression !== '' ? 'cron ' + rule.expression : '规则没给出';
+    default:
+      return '规则没给出';
+  }
+}
+
+/* ── 为你推荐：只把一句提示词填进输入框（不发、不派） ───────────────────────
+   主人 2026-12-09：任务列表下面给几条能一键填进聊天框的话。它们**不是任务**、也不触发
+   任何执行：点一下只把 `prompt` 交给 `onAsk`（左栏的 `deliverUiPick`），发不发由人按。
+   想加一条就改这个数组；`id` 稳定，测试与将来的偏好排序都按它认。 */
+const RECOMMENDATIONS = [
+  {
+    id: 'brief',
+    title: '每日优先事项简报',
+    desc: '每天早上从日程、待办和消息里整理最重要的几件事。',
+    prompt: '帮我整理今天最重要的几件事：从日程、待办和消息里挑出来，按优先级排好，说清每件为什么重要。',
+  },
+  {
+    id: 'mail',
+    title: '邮件今日速览',
+    desc: '把新邮件按需要回复、需要行动、等待结果和仅供了解分类。',
+    prompt: '把今天的新邮件过一遍，按「需要回复 / 需要行动 / 等待结果 / 仅供了解」四类整理给我，标出发件人和要点。',
+  },
+  {
+    id: 'await',
+    title: '待回复事项检查',
+    desc: '找出邮件和消息里仍需要你回复、确认或补材料的对话。',
+    prompt: '帮我找出邮件和消息里还需要我回复、确认或补材料的对话，按急的程度列出来。',
+  },
+  {
+    id: 'meeting',
+    title: '今日会议准备',
+    desc: '提前整理今天重要会议的背景、议程和需要确认的问题。',
+    prompt: '今天我有哪些重要会议？提前帮我整理背景、议程，以及需要我确认的问题。',
+  },
+  {
+    id: 'weekly',
+    title: '每周项目进展汇总',
+    desc: '每周整理重点项目的进展、风险、阻塞和下一步。',
+    prompt: '帮我汇总重点项目这周的进展、风险、阻塞和下一步。',
+  },
+  {
+    id: 'deadline',
+    title: '截止事项提前检查',
+    desc: '提前发现未来两周的重要 Deadline，整理材料、依赖和风险。',
+    prompt: '帮我检查未来两周的重要截止事项，整理需要的材料、依赖和风险。',
+  },
+  {
+    id: 'loop',
+    title: '未完成事项跟进',
+    desc: '每周找出拖着没闭环的事，明确下一步或决定放弃。',
+    prompt: '帮我找出拖着没闭环的事，逐条说清下一步；该放弃的也直接说。',
+  },
+];
+
 /** 宿主给了 `state` 就用它；没给才从 `status` + `nextRunAt` + `missedSlot` 派生。 */
 function scheduleStateOf(row, now) {
   if (typeof row.state === 'string' && row.state !== '') {
@@ -6420,7 +6993,7 @@ function dueTodayOf(rows, now) {
 
 /* 「取消」是停用留档（还能改期回来），「删除」是彻底移除。两个按钮并存：
    取消掉的记录不会自己离开列表，只能靠删除清（owner 2026-11-27 的要求）。 */
-const ACTION_LABEL = { reschedule: '改期', pause: '暂停', resume: '恢复', cancel: '取消', remove: '删除' };
+const ACTION_LABEL = { run: '立即运行', reschedule: '改期', pause: '暂停', resume: '恢复', cancel: '取消', remove: '删除' };
 
 /** `/state` 的 body → 行投影；`schedules` 不是数组就回 null（契约不符，按失败算）。 */
 function scheduleRowsOf(body) {
@@ -6473,13 +7046,17 @@ function scheduleRowsOf(body) {
   return rows;
 }
 
-/** 这一行允许哪几个动作。不支持的按钮不渲染（契约 §9 冻结矩阵）。 */
+/** 这一行允许哪几个动作。不支持的按钮不渲染（契约 §9 冻结矩阵 + owner 追加的 remove/run）。 */
 function scheduleActionsOf(row) {
   /* 没有 id 就发不出命令：宁可一个按钮都不摆，也不摆一个点了报错的。 */
   if (row === null || typeof row !== 'object' || typeof row.id !== 'string' || row.id === '') return [];
   const state = scheduleStateOf(row);
+  /* 手动运行 = 把当前 nextRunAt 立刻派工一次——只对走派工链的例行/自主有意义。
+     提醒由 DSH 原生投递（契约 §4 单路径），这里不给按钮，详情里写明原因。 */
+  const runnable = row.kind !== 'reminder' && typeof row.nextRunAt === 'string' && row.nextRunAt !== '';
   if (state === 'scheduled') {
     const actions = [];
+    if (runnable) actions.push('run');
     /* 改期只对单次安排有意义：周期规则的下一次由规则本身决定，改周期得改 rule，
        那是另一种操作，这一版不摆按钮。 */
     if (row.rule !== null && row.rule.type === 'at' && row.instruction !== '' && row.kind !== '' && row.timeZone !== '') {
@@ -6488,8 +7065,10 @@ function scheduleActionsOf(row) {
     return actions.concat(['pause', 'cancel', 'remove']);
   }
   if (state === 'paused') return ['resume', 'cancel', 'remove'];
-  /* 取消/完成/错过/未知：状态动不了，但记录还躺在列表里——唯一的键是删除。 */
-  if (state === 'cancelled' || state === 'succeeded' || state === 'missed' || state === 'unknown') return ['remove'];
+  /* 错过：还活着的记录能补跑一次（派工链），其余只剩删除。 */
+  if (state === 'missed') return runnable ? ['run', 'remove'] : ['remove'];
+  /* 取消/完成/未知：状态动不了，但记录还躺在列表里——唯一的键是删除。 */
+  if (state === 'cancelled' || state === 'succeeded' || state === 'unknown') return ['remove'];
   return [];
 }
 
@@ -6512,6 +7091,10 @@ function localInputValue(iso) {
 
 /** 动作 → POST 体（契约 §8：`{action, id, expectedVersion, at?, input?}`）。 */
 function scheduleCommand(row, action, at) {
+  /* 手动运行：只把 id 与版本号交上去；派工文本是记录自己的 instruction，页面不重写。 */
+  if (action === 'run') {
+    return { path: '/schedules', body: { action: 'runNow', id: row.id, expectedVersion: row.version } };
+  }
   if (action === 'pause' || action === 'cancel' || action === 'remove') {
     return { path: '/schedules', body: { action, id: row.id, expectedVersion: row.version } };
   }
@@ -6569,24 +7152,47 @@ async function runScheduleAction(row, action, at) {
   const request = scheduleCommand(row, action, at);
   if (request === null) return { ok: false, code: 'invalid_input', message: '这个动作缺少必要参数。' };
   const reply = await assistCall(request.path, request.body);
-  /* `remove` 的成功回包带 `deleted`：false 表示「已经不在那儿了」，是幂等成功，不是失败。 */
+  /* `remove` 的成功回包带 `deleted`：false 表示「已经不在那儿了」，是幂等成功，不是失败。
+     `run` 的回包带**结算之后**的整条投影（宿主等派工队列排空才回），调用方按证据说话。 */
   return reply.ok === true
-    ? { ok: true, deleted: typeof reply.body?.deleted === 'boolean' ? reply.body.deleted : undefined }
+    ? {
+      ok: true,
+      deleted: typeof reply.body?.deleted === 'boolean' ? reply.body.deleted : undefined,
+      item: reply.body !== null && typeof reply.body === 'object'
+        && reply.body.item !== null && typeof reply.body.item === 'object' ? reply.body.item : null,
+    }
     : { ok: false, code: reply.code, message: reply.message };
 }
 
-/** 任务表的一行：行首勾选是「在跑 / 已暂停」的真实开关，标题另有一枚按钮，
-    两者都 `stopPropagation`——点勾选不能顺带翻开详情（母版的双层点击是结构，不是细节）。
+/** 手动运行之后那句反馈：只按宿主回来的证据说话，没有证据就不宣称跑过了。 */
+function runNoteOf(row, item) {
+  const lastRun = item !== null && typeof item === 'object'
+    && item.lastRun !== null && typeof item.lastRun === 'object' ? item.lastRun : null;
+  const delivery = item !== null && typeof item === 'object'
+    && item.delivery !== null && typeof item.delivery === 'object' ? item.delivery : null;
+  const outcome = lastRun !== null && typeof lastRun.outcome === 'string' ? lastRun.outcome : '';
+  const reason = delivery !== null && typeof delivery.reason === 'string' ? delivery.reason : '';
+  if (outcome === 'blocked') {
+    return { tone: 'bad', text: '立即运行没送出去（' + (reason === '' ? '原因没给' : reason) + '）：' + row.title };
+  }
+  if (outcome === 'duplicate') return { tone: 'ok', text: '宿主判为重复，这次没有重复派工：' + row.title };
+  if (outcome === 'dispatched' || outcome === 'delivered' || outcome === 'fallback') {
+    return { tone: 'ok', text: '已派工：' + row.title };
+  }
+  return { tone: '', text: '已触发，但宿主没回投递结果；看这张卡上的「上次执行」：' + row.title };
+}
 
-    **勾选永远不写「完成」**（D2）：后端只有 upsert/pause/resume/cancel，没有完成动作；
-    把 `aria-checked` 画成「已完成」就是造假。`missed`/已取消/已完成的记录没有可切换
-    的状态，勾选框照实 `disabled`，可访问名写清为什么按不动。 */
-function renderTaskRow(h, item, ctx) {
+/** 任务卡：状态、执行时间（下次 / 上次 / 计划 / 类型）、描述、管理四块分开摆。
+    整卡可点开详情；内层按钮 `stopPropagation`——点「立即运行」不能顺带翻开详情。
+
+    「立即运行」只对走派工链的例行 / 自主出现（`scheduleActionsOf` 决定）：
+    提醒由 DSH 原生投递（契约 §4 单路径），面板不假装能触发。
+    「暂停 / 恢复」就地切换真实状态；`at` 规则的「恢复」要选时间，留在详情里做。
+    「删除」仍是两步：第一次只是把键改成「确认删除」，第二次才发请求。 */
+function renderTaskCard(h, item, ctx) {
   const state = scheduleStateOf(item);
   const meta = SCHEDULE_STATE[state] === undefined ? SCHEDULE_STATE.unknown : SCHEDULE_STATE[state];
   const actions = scheduleActionsOf(item);
-  const running = state === 'scheduled';
-  const canToggle = actions.includes('pause') || actions.includes('resume');
   const focused = ctx.focus !== null && ctx.focus !== undefined
     && ctx.focus.tab === 'task' && ctx.focus.id === item.id;
   const overdue = scheduleOverdueOf(item);
@@ -6596,21 +7202,40 @@ function renderTaskRow(h, item, ctx) {
       event.stopPropagation();
     }
   };
-  const toggleLabel = canToggle
-    ? (running ? '暂停「' : '恢复「') + item.title + '」'
-    : '「' + item.title + '」：宿主状态是「' + meta.label + '」，这条不能勾选';
+  const busy = (action) => ctx.busy === item.id + ':' + action;
+  const armed = ctx.confirmRemove === item.id;
 
-  return h('tr', {
+  const kind = KIND_LABEL[item.kind] === undefined
+    ? (item.kind === '' ? '未知类型' : item.kind)
+    : KIND_LABEL[item.kind];
+  const lastRun = item.lastRun;
+  const outcome = lastRun === null ? '' : (LAST_RUN_LABEL[lastRun.outcome] === undefined
+    ? lastRun.outcome
+    : LAST_RUN_LABEL[lastRun.outcome]);
+  const lastText = lastRun === null
+    ? '还没跑过'
+    : clockLabel(lastRun.at) + (outcome === '' ? '' : ' · ' + outcome);
+
+  /* 恢复：`at` 规则要重新给一个时刻（详情里的表单），这里不画「再点一下猜时间」的键。 */
+  const directResume = item.rule === null || item.rule.type !== 'at';
+  const toggle = actions.includes('pause')
+    ? { action: 'pause', label: '暂停' }
+    : actions.includes('resume') && directResume
+      ? { action: 'resume', label: '恢复' }
+      : null;
+
+  return h('li', {
     key: item.id,
-    /* 行级钩子：S7/S10 按 `task-row` 认任务行（`row` 是 Today 的卡片行钩子）。 */
+    className: 'task-card' + (focused ? ' is-focus' : ''),
+    /* 行级钩子：S7/S10 按 `task-row` 认任务卡（`row` 是 Today 的卡片行钩子）。 */
     'data-dl': 'task-row',
-    className: focused ? 'is-focus' : undefined,
-    /* 只在命中时写这个属性：每行都带 "false" 会让 `[data-focus]` 命中全部。 */
+    'data-task-id': item.id,
+    /* 只在命中时写这个属性：每张卡都带 "false" 会让 `[data-focus]` 命中全部。 */
     'data-focus': focused ? 'true' : undefined,
     tabIndex: 0,
     onClick: open,
-    /* 表格行不加 `role="button"`（会盖掉表格语义），键盘可达靠 tabIndex + Enter/Space。
-       内层按钮（勾选 / 标题）的 Enter/Space 会冒泡到这里：不挡就是「按一次勾选、顺带翻开详情」。 */
+    /* 卡片不加 `role="button"`（会盖掉列表语义），键盘可达靠 tabIndex + Enter/Space。
+       内层按钮的 Enter/Space 会冒泡到这里：不挡就是「按一次按钮、顺带翻开详情」。 */
     onKeyDown: (event) => {
       if (event === null || typeof event !== 'object') return;
       if (event.target !== event.currentTarget) return;
@@ -6619,22 +7244,7 @@ function renderTaskRow(h, item, ctx) {
       open();
     },
   },
-  h('td', { className: 'tbl-check-col' },
-    h('button', {
-      type: 'button',
-      className: 'inline-check',
-      role: 'checkbox',
-      'aria-checked': running ? 'true' : 'false',
-      'aria-label': toggleLabel,
-      disabled: !canToggle,
-      onClick: (event) => {
-        stop(event);
-        if (!canToggle) return;
-        /* 状态由宿主说了算：先发命令，成功后 `refresh()` 再读一次（不本地改）。 */
-        ctx.submit(item, running ? 'pause' : 'resume');
-      },
-    }, running ? icon('i-check', 12) : null)),
-  h('td', null,
+  h('div', { className: 'task-card-head' },
     h('button', {
       type: 'button',
       className: 'task-row-btn',
@@ -6643,13 +7253,82 @@ function renderTaskRow(h, item, ctx) {
         stop(event);
         open();
       },
-    }, item.title)),
-  h('td', null, h('span', { className: 'badge badge--' + meta.tone, 'data-tone': meta.tone }, meta.label)),
-  h('td', { className: 'num' },
-    h('time', null, item.nextRunAt === '' ? '没有下次时间' : clockLabel(item.nextRunAt)),
-    overdue ? h('span', { className: 'row-flag' }, '已到期，等待投递') : null),
-  /* 时区不是装饰：宿主没给就写「未知时区」，不拿浏览器本地时区兜底。 */
-  h('td', { className: 'mut' }, item.timeZone === '' ? '未知时区' : item.timeZone));
+    }, item.title),
+    overdue ? h('span', { className: 'row-flag' }, '已到期，等待投递') : null,
+    h('span', { className: 'badge badge--' + meta.tone, 'data-tone': meta.tone }, meta.label)),
+  h('dl', { className: 'task-facts' },
+    h('div', null,
+      h('dt', null, '下次执行'),
+      h('dd', null, item.nextRunAt === '' ? '没有下次时间' : clockLabel(item.nextRunAt))),
+    h('div', null,
+      h('dt', null, '上次执行'),
+      h('dd', null, lastText)),
+    h('div', null,
+      h('dt', null, '计划'),
+      h('dd', null, scheduleRuleTextOf(item.rule))),
+    /* 时区不是装饰：宿主没给就写「未知时区」，不拿浏览器本地时区兜底。 */
+    h('div', null,
+      h('dt', null, '类型'),
+      h('dd', null, kind + (item.timeZone === '' ? '' : ' · ' + item.timeZone)))),
+  /* 描述是安排自己的话（instruction）；没给就整行不画，不拿标题顶替。 */
+  item.instruction === ''
+    ? null
+    : h('p', { className: 'task-desc', title: item.instruction }, item.instruction),
+  h('div', { className: 'task-actions' },
+    actions.includes('run')
+      ? h('button', {
+        type: 'button',
+        className: 'btn btn--secondary btn--compact',
+        'aria-label': '立即运行「' + item.title + '」',
+        disabled: ctx.busy !== '',
+        onClick: (event) => {
+          stop(event);
+          ctx.submit(item, 'run');
+        },
+      }, busy('run') ? '…' : '立即运行')
+      : null,
+    toggle === null
+      ? null
+      : h('button', {
+        type: 'button',
+        className: 'btn btn--secondary btn--compact',
+        'aria-label': toggle.label + '「' + item.title + '」',
+        disabled: ctx.busy !== '',
+        onClick: (event) => {
+          stop(event);
+          ctx.submit(item, toggle.action);
+        },
+      }, busy(toggle.action) ? '…' : toggle.label),
+    actions.includes('remove')
+      ? h('button', {
+        type: 'button',
+        className: (armed ? 'btn btn--danger btn--compact' : 'btn btn--secondary btn--compact')
+          + (ctx.compact ? ' task-remove' : ''),
+        'data-remove-armed': armed ? 'true' : undefined,
+        'aria-label': armed ? '确认删除「' + item.title + '」' : '删除「' + item.title + '」',
+        disabled: ctx.busy !== '',
+        onClick: (event) => {
+          stop(event);
+          if (!armed) {
+            ctx.armRemove(item.id);
+            return;
+          }
+          ctx.disarmRemove();
+          ctx.submit(item, 'remove');
+        },
+      }, busy('remove') ? '…' : (armed ? '确认删除' : '删除'))
+      : null,
+    /* 窄栏里整张卡就是详情入口，不再多摆一个独占一行的「详情」键。 */
+    ctx.compact
+      ? null
+      : h('button', {
+        type: 'button',
+        className: 'btn btn--ghost btn--compact',
+        onClick: (event) => {
+          stop(event);
+          open();
+        },
+      }, '详情')));
 }
 
 /** 一条安排的详情：母版 `.det-card` 的三节（从哪来 / 卡在哪 / 她做过的）+ 改期表单。
@@ -6689,7 +7368,7 @@ function renderTaskDetail(h, item, ctx) {
           return;
         }
         /* 改期与「恢复到某个时刻」要先填时间；其余是直接动作。 */
-        const direct = action === 'pause' || action === 'cancel'
+        const direct = action === 'run' || action === 'pause' || action === 'cancel'
           || (action === 'resume' && (item.rule === null || item.rule.type !== 'at'));
         if (!direct) {
           setEditingForm(ctx, item, action);
@@ -6704,12 +7383,19 @@ function renderTaskDetail(h, item, ctx) {
     ? h('span', { key: 'remove-hint', className: 'mut' },
       '删除会彻底移除；只是不想再跑，点「取消」')
     : null;
+  /* 提醒类没有「立即运行」：它只由 DSH 原生投递（契约 §4 单路径），在这里说清为什么，
+     而不是摆一个点了没反应的键。 */
+  const runHint = item.kind === 'reminder' && (state === 'scheduled' || state === 'missed')
+    ? h('span', { key: 'run-hint', className: 'mut' },
+      '提醒由 DSH 原生投递，不能手动运行；要提前说一次请用「改期」')
+    : null;
 
-  /* 状态徽标 → 到期 → 时区 → id → 关联目标。目标落点留在详情里：
-     表格行已经有两层点击，不再往行里塞按钮；`goalId` 为空就整段不画。 */
+  /* 状态徽标 → 到期 → 计划 → 时区 → id → 关联目标。目标落点留在详情里：
+     卡片已经有两层点击，不再往卡片里塞按钮；`goalId` 为空就整段不画。 */
   const metaBits = [
     h('span', { key: 'status', className: 'badge badge--' + meta.tone, 'data-tone': meta.tone }, meta.label),
     h('span', { key: 'due' }, item.nextRunAt === '' ? '没有下次时间' : '到期：' + clockLabel(item.nextRunAt)),
+    h('span', { key: 'rule' }, '计划：' + scheduleRuleTextOf(item.rule)),
     h('span', { key: 'zone' }, '时区：' + (item.timeZone === '' ? '未知时区' : item.timeZone)),
     h('span', { key: 'id', className: 'mono' }, item.id),
     item.goalId === ''
@@ -6751,6 +7437,7 @@ function renderTaskDetail(h, item, ctx) {
         : null,
       actions.map(actionButton),
       removeHint,
+      runHint,
       /* 只有跑出过工单才有跨页跳转（母版 G-1e 的硬连接）；目标是空的就按不动并写清原因。 */
       ticketId === ''
         ? null
@@ -6864,11 +7551,12 @@ function setEditingForm(ctx, item, action) {
   ctx.setEditing({ id: item.id, action, value: localInputValue(at) });
 }
 
-/** 任务页：`.stage-bar` + `.pane#task-pane` 下两个互斥的 `.pane-stack`（列表 / 详情）。
-    滚动归 `.pane`，两个栈都不限高；列表与详情靠 `hidden` 让位，不做路由（D5）。
-    数据仍是一次 `GET /state` 的 `schedules`，动作仍是 `POST /schedules` 的四条命令。 */
+/** 任务页：宽版是 `.stage-bar` + `.pane#task-pane`，窄版（关于她 › 任务）换成栏头 +
+    `.about-task-body#task-pane`（不接管滚动）。两种壳下都是两个互斥的 `.pane-stack`
+    （列表 / 详情），靠 `hidden` 让位，不做路由（D5）。数据仍是一次 `GET /state` 的
+    `schedules`，动作仍是 `POST /schedules` 的四条命令。 */
 function TasksView(props) {
-  const { focus = null, onOpenGoal = null, onOpenTrace = null, onAsk = null } = props ?? {};
+  const { focus = null, onOpenGoal = null, onOpenTrace = null, onAsk = null, compact = false } = props ?? {};
   const { createElement: h, useState, useEffect } = useReact();
   const { view, refresh } = useAssistPage(fetchScheduleState);
   const [openId, setOpenId] = useState(null);
@@ -6919,6 +7607,9 @@ function TasksView(props) {
             ? '这条安排已经不在了（可能刚被别处删掉）：' + row.title
             : '已删除：' + row.title,
         });
+      } else if (action === 'run') {
+        /* 手动运行的回包里是**结算之后**的整条记录：按投递证据说话，不写「已提交」。 */
+        setNote(runNoteOf(row, result.item));
       } else {
         setNote({ tone: 'ok', text: ACTION_LABEL[action] + '已提交：' + row.title });
       }
@@ -6937,7 +7628,7 @@ function TasksView(props) {
   const openRow = openId === null ? null : rows.find((item) => item.id === openId) ?? null;
 
   const ctx = {
-    editing, setEditing, busy, errors, setErrors, submit, focus,
+    editing, setEditing, busy, errors, setErrors, submit, focus, compact,
     onOpenGoal, onOpenTrace, onAsk,
     confirmRemove,
     armRemove: (id) => setConfirmRemove(id),
@@ -6953,50 +7644,56 @@ function TasksView(props) {
     : rows;
   const list = sortRows(visible, sortBy);
   /* 节标题旁的计数：读盘中写「读取中」、失败写「没读到」，都不拿 0 冒充结果（R7）。 */
-  const countText = loading ? '读取中' : failed ? '没读到'
-    : list.length + ' 条 · ' + (sortBy === 'due' ? '按到期' : '按状态') + (onlyRunning ? ' · 只看在跑' : '');
+  /* 紧凑模式的计数只报张数与读盘状态：排序由工具条的键自己说明，
+     不再把「按到期」也塞进一行里折两次。 */
+  const countText = compact
+    ? (loading ? '读取中' : failed ? '没读到' : list.length + ' 条')
+    : loading ? '读取中' : failed ? '没读到'
+      : list.length + ' 条 · ' + (sortBy === 'due' ? '按到期' : '按状态') + (onlyRunning ? ' · 只看在跑' : '');
 
-  const stageBar = h('div', { key: 'task-stage-bar', className: 'stage-bar' },
+  /* 三个工具键两处复用：宽版在 stage-bar，紧凑版在栏头下面一排。 */
+  const sortButton = h('button', {
+    type: 'button',
+    className: 'btn btn--secondary btn--compact',
+    id: 'btn-task-sort',
+    'aria-pressed': sortBy === 'due' ? 'true' : 'false',
+    onClick: () => setSortBy(sortBy === 'due' ? 'state' : 'due'),
+  }, sortBy === 'due' ? '按到期' : '按状态');
+  /* 母版这里是「只看我」；`ScheduleRecord` 没有 owner，语义改成「只看在跑」（未确认 3）。 */
+  const mineButton = h('button', {
+    type: 'button',
+    className: 'btn btn--secondary btn--compact',
+    id: 'btn-task-mine',
+    'aria-pressed': onlyRunning ? 'true' : 'false',
+    onClick: () => setOnlyRunning(!onlyRunning),
+  }, '只看在跑');
+  const refreshButton = h('button', {
+    type: 'button',
+    className: 'btn btn--ghost btn--compact',
+    id: 'btn-task-refresh',
+    disabled: loading,
+    onClick: refresh,
+  }, icon('i-refresh', 13), h('span', null, loading ? '读取中…' : '刷新'));
+
+  const stageBar = compact ? null : h('div', { key: 'task-stage-bar', className: 'stage-bar' },
     /* 调度实现（`/state` 的 adapter）母版阶段条没有槽位，挂在 title 上不占版面。 */
     h('div', { className: 'stage-meta', title: adapter === '' ? undefined : '调度实现：' + adapter },
       h('strong', { id: 'task-summary' }, loading || failed ? '任务' : '任务 · ' + rows.length + ' 条在列'),
       h('span', null, '·'),
       h('span', { id: 'task-due-today' },
         loading ? '读取中' : failed ? '没读到' : dueTodayOf(rows, Date.now()) + ' 条今天到期')),
-    h('div', { className: 'stage-actions' },
-      h('button', {
-        type: 'button',
-        className: 'btn btn--secondary btn--compact',
-        id: 'btn-task-sort',
-        'aria-pressed': sortBy === 'due' ? 'true' : 'false',
-        onClick: () => setSortBy(sortBy === 'due' ? 'state' : 'due'),
-      }, sortBy === 'due' ? '按到期' : '按状态'),
-      /* 母版这里是「只看我」；`ScheduleRecord` 没有 owner，语义改成「只看在跑」（未确认 3）。 */
-      h('button', {
-        type: 'button',
-        className: 'btn btn--secondary btn--compact',
-        id: 'btn-task-mine',
-        'aria-pressed': onlyRunning ? 'true' : 'false',
-        onClick: () => setOnlyRunning(!onlyRunning),
-      }, '只看在跑'),
-      h('button', {
-        type: 'button',
-        className: 'btn btn--ghost btn--compact',
-        id: 'btn-task-refresh',
-        disabled: loading,
-        onClick: refresh,
-      }, icon('i-refresh', 13), h('span', null, loading ? '读取中…' : '刷新'))));
+    h('div', { className: 'stage-actions' }, sortButton, mineButton, refreshButton));
 
-  const tblWrap = h('div', { className: 'tbl-wrap' },
-    h('table', { className: 'tbl' },
-      h('thead', null, h('tr', null,
-        /* 列名按 Epic 决策 D2：这一列是「在跑 / 已暂停」的开关，不叫「完成」、也不叫「启用状态」。 */
-        h('th', { className: 'tbl-check-col', 'aria-label': '在跑' }),
-        h('th', null, '标题'),
-        h('th', null, '状态'),
-        h('th', null, '到期'),
-        h('th', null, '时区'))),
-      h('tbody', null, list.map((item) => renderTaskRow(h, item, ctx)))));
+  /* 紧凑版（关于她 › 任务）：栏头与工具键由这一列自己画，不再挂整页阶段条。 */
+  const compactHead = compact ? h('div', { key: 'task-compact-head', className: 'about-task-head' },
+    h('div', { className: 'sec', 'data-dl': 'sec' },
+      h('h2', null, '任务'),
+      h('span', { className: 'sec-count', id: 'task-summary', 'data-dl': 'sec-count' }, countText)),
+    h('div', { className: 'about-task-tools' }, sortButton, mineButton, refreshButton)) : null;
+
+  /* 任务卡列表：一条一张，状态 / 执行时间 / 描述 / 管理都在卡上（见 renderTaskCard）。 */
+  const cards = h('ul', { key: 'task-cards', className: 'task-list', id: 'task-cards' },
+    list.map((item) => renderTaskCard(h, item, ctx)));
 
   /* 空表与失败态互斥：真的一条都没有时是「还没有任何安排」，筛完是空的时是「当前筛选下没有」，
      两句话说的是两件事，不互相冒充。 */
@@ -7018,27 +7715,66 @@ function TasksView(props) {
       id: 'btn-task-reset',
       onClick: () => setOnlyRunning(false),
     }, '清除筛选'));
-  /* 一节三段式：`.sec(h2 + .sec-count)` + 面板 + 说明带（母版 G-1b：说明带在 .panel 之外）。 */
+  /* 一节三段式：`.sec(h2 + .sec-count)` + 面板 + 说明带（母版 G-1b：说明带在 .panel 之外）。
+     紧凑版的「任务」栏头已经由 `compactHead` 画过一遍，这里不再重复一节标题。 */
   const secGroup = h('div', { className: 'sec-group' },
-    h('div', { className: 'sec', 'data-dl': 'sec' },
+    compact ? null : h('div', { className: 'sec', 'data-dl': 'sec' },
       h('h2', null, '任务列表'),
       h('span', { className: 'sec-count', id: 'task-list-meta', 'data-dl': 'sec-count' }, countText)),
     paneBody(h, {
       view,
       onRetry: refresh,
       panelId: 'task-list',
-      children: [tblWrap, emptyEl],
+      children: [cards, emptyEl],
     }),
     h('p', { className: 'source-strip-meta' },
-      '按 state 的 schedules 列；行首勾选是「在跑 / 已暂停」的真实开关，「完成」要后端补动作。'));
+      '按 /dsh-assistant/api/state 的 schedules 列；状态与下次 / 上次执行都取自宿主。「立即运行」会立刻派工一次（提醒类由 DSH 原生投递，不能手动触发）。'));
+
+  /* 为你推荐：任务列表下面的提示词，点一下只把话填进左栏输入框——不发送、不派工。
+     它是静态文案，不依赖 `/state`：任务读不到时照样可用。没有输入框通道时（单页渲染、
+     测试假宿主）渲染成说明文字，不画点了没反应的按钮。 */
+  const recoItem = (item) => {
+    const body = [
+      h('span', { key: 'title', className: 'reco-title' }, item.title),
+      h('span', { key: 'desc', className: 'reco-desc' }, item.desc),
+    ];
+    return typeof onAsk === 'function'
+      ? h('button', {
+        key: item.id,
+        type: 'button',
+        className: 'reco',
+        'data-reco-id': item.id,
+        /* 悬停能看到真正会填进输入框的那句话，不是另一份文案。 */
+        title: item.prompt,
+        onClick: () => onAsk(item.prompt),
+      }, body)
+      : h('div', { key: item.id, className: 'reco', 'data-reco-id': item.id, 'data-disabled': 'true' }, body);
+  };
+  const recoList = h('div', { className: 'reco-grid' }, RECOMMENDATIONS.map(recoItem));
+  const recoGroup = compact
+    /* 窄栏里 7 条推荐会把任务列撑得很长：收进可展开的一节，默认不展开；
+       点开仍是同一批按钮，点一下只填输入框。 */
+    ? h('details', { key: 'task-reco', className: 'about-reco', id: 'group-reco' },
+        h('summary', null, '为你推荐 · ' + RECOMMENDATIONS.length + ' 条'),
+        recoList,
+        h('p', { className: 'source-strip-meta' },
+          '点一下只会把一句提示词填进左栏输入框，不会直接执行；发不发、发什么，还是你按。'))
+    : h('div', { key: 'task-reco', className: 'sec-group', id: 'group-reco' },
+        h('div', { className: 'sec', 'data-dl': 'sec' },
+          h('h2', null, '为你推荐'),
+          h('span', { className: 'sec-count', id: 'reco-count', 'data-dl': 'sec-count' },
+            RECOMMENDATIONS.length + ' 条 · 点一下只填进输入框')),
+        h('div', { className: 'panel', id: 'reco-panel' }, recoList),
+        h('p', { className: 'source-strip-meta' },
+          '点一下只会把一句提示词填进左栏输入框，不会直接执行；发不发、发什么，还是你按。'));
 
   /* 动作反馈只画一份，放在当前可见的那一栈里：列表态在列表上方，详情态在卡片上方。 */
   const noteNode = note === null
     ? null
     : h('p', { key: 'task-note', className: 'dl-assist-msg', 'data-tone': note.tone }, note.text);
 
-  /* 列表态直接在行上点勾选失败时，`errors` 只会在详情卡里画——那就等于什么都没发生。
-     这里把失败按行摆到列表上方，code 与原因照原文，不泛化成「失败」。 */
+  /* 列表态直接在卡上点按钮失败时，`errors` 只会在详情卡里画——那就等于什么都没发生。
+     这里把失败按条摆到列表上方，code 与原因照原文，不泛化成「失败」。 */
   const listErrors = rows
     .filter((item) => errors[item.id] !== undefined)
     .map((item) => h('p', {
@@ -7050,17 +7786,24 @@ function TasksView(props) {
 
   const listStack = h('div', { key: 'task-list-view', className: 'pane-stack', id: 'task-list-view', hidden: openRow !== null },
     openRow === null ? [noteNode, ...listErrors] : null,
-    secGroup);
+    secGroup,
+    /* 推荐在列表下面，详情态不显示（那一栈整块 hidden）。 */
+    recoGroup);
 
   /* 详情栈：与列表栈并列，靠 `hidden` 互斥（母版 G-1b），不做路由。 */
   const detailStack = h('div', { key: 'task-detail-view', className: 'pane-stack', id: 'task-detail-view', hidden: openRow === null },
     openRow === null ? null : noteNode,
     openRow === null ? null : renderTaskDetail(h, openRow, ctx));
 
-  return [
-    stageBar,
-    h('div', { key: 'task-pane', className: 'pane', id: 'task-pane' }, listStack, detailStack),
-  ];
+  /* 紧凑模式挂在「关于她 › 任务」里：不接管滚动、不叠整页内边距（`.pane` 那套留给宽版），
+     列表与详情仍靠 `hidden` 互斥；`#task-pane` 这个 id 保留，互跳时的滚动定位认它。 */
+  const body = h('div', {
+    key: 'task-pane',
+    className: compact ? 'about-task-body' : 'pane',
+    id: 'task-pane',
+  }, listStack, detailStack);
+
+  return compact ? [compactHead, body] : [stageBar, body];
 }
 
 /* ── 个人助手 · 工作页（目标）与「工作 ↔ 任务」互跳 ────────────────────────────
@@ -7210,71 +7953,235 @@ async function fetchWorkState() {
   };
 }
 
-/** 最近一条成果引用：优先 progress 里最后一条带 artifactRef/ticketId 的，再退到 lastRun。 */
-function latestOutcomeOf(goal) {
-  for (let index = goal.progress.length - 1; index >= 0; index -= 1) {
-    const item = goal.progress[index];
-    if (item.artifactRef !== '' || item.ticketId !== '') {
-      return { text: item.artifactRef !== '' ? item.artifactRef : item.ticketId, at: item.at };
+/* ── 工作看板（工作页的规划层）：纯函数 + /dsh-daily/api/boards ─────────────
+
+   一个目标一块看板；四列默认「待办 / 进行中 / 持久化 / 已完成」，可加自定义分区。
+   卡片只有标题与可选备注。所有修改都先算出新的 `columns`，再整板 POST（CAS）；
+   宿主校验与落盘在 `board.js`。这里只认白名单投影：形状不对按失败算，不按空算。 */
+
+const BOARDS_API = '/boards';
+const BOARD_MAX_COLUMNS = 12;
+const BOARD_MAX_CARDS = 200;
+const BOARD_COLUMN_KINDS = ['todo', 'doing', 'persistent', 'done', 'custom'];
+const COLUMN_ID = /^col_[A-Za-z0-9-]{1,48}$/;
+const CARD_ID = /^card_[A-Za-z0-9-]{1,64}$/;
+
+/** 列的投影：四个默认 kind 或 custom；卡片只留 `{id,title,note}`。 */
+function boardColumnsOf(value) {
+  if (!Array.isArray(value) || value.length === 0 || value.length > BOARD_MAX_COLUMNS) return null;
+  const columns = [];
+  const columnIds = new Set();
+  const cardIds = new Set();
+  let total = 0;
+  for (const raw of value) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    const id = typeof raw.id === 'string' ? raw.id : '';
+    const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+    const kind = typeof raw.kind === 'string' && BOARD_COLUMN_KINDS.includes(raw.kind) ? raw.kind : '';
+    if (!COLUMN_ID.test(id) || columnIds.has(id) || title === '' || title.length > 40 || kind === '') return null;
+    if (!Array.isArray(raw.cards)) return null;
+    columnIds.add(id);
+    const cards = [];
+    for (const rawCard of raw.cards) {
+      if (rawCard === null || typeof rawCard !== 'object' || Array.isArray(rawCard)) return null;
+      const cardId = typeof rawCard.id === 'string' ? rawCard.id : '';
+      const cardTitle = typeof rawCard.title === 'string' ? rawCard.title.trim() : '';
+      const note = rawCard.note === undefined ? '' : typeof rawCard.note === 'string' ? rawCard.note.trim() : null;
+      if (!CARD_ID.test(cardId) || cardIds.has(cardId) || cardTitle === '' || cardTitle.length > 200) return null;
+      if (note === null || note.length > 1000) return null;
+      cardIds.add(cardId);
+      cards.push({ id: cardId, title: cardTitle, note });
     }
+    total += cards.length;
+    if (total > BOARD_MAX_CARDS) return null;
+    columns.push({ id, title, kind, cards });
   }
-  if (goal.lastRun !== null) {
-    const text = goal.lastRun.outcome !== '' ? goal.lastRun.outcome : goal.lastRun.ticketId;
-    if (text !== '') return { text, at: goal.lastRun.at };
+  return columns;
+}
+
+/** `/boards` 的回包 → 看板投影；`{board, persisted|created}`。形状不对回 null。 */
+function boardOf(body) {
+  if (body === null || typeof body !== 'object' || Array.isArray(body)) return null;
+  const raw = body.board;
+  if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const goalId = typeof raw.goalId === 'string' ? raw.goalId : '';
+  if (goalId === '' || !Number.isInteger(raw.version) || raw.version < 0) return null;
+  const columns = boardColumnsOf(raw.columns);
+  if (columns === null) return null;
+  return {
+    goalId,
+    version: raw.version,
+    columns,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
+    persisted: body.persisted === true || body.created === true,
+  };
+}
+
+function countBoardCards(columns) {
+  let total = 0;
+  for (const column of columns) total += column.cards.length;
+  return total;
+}
+
+/* ── 视图切换（看板 / 卡片）与分区收起 ──────────────────────────────────────
+   偏好存本地；读不到（隐私模式、被禁用）就按默认，不挡住看板。 */
+const WORK_VIEW_KEY = 'dl.work.view';
+const WORK_FOLD_KEY = 'dl.work.fold.';
+const WORK_CARD_KIND_RANK = { persistent: 0, doing: 1, custom: 2, todo: 3, done: 4 };
+
+function readWorkView() {
+  try {
+    return window.localStorage.getItem(WORK_VIEW_KEY) === 'cards' ? 'cards' : 'board';
+  } catch {
+    return 'board';
+  }
+}
+
+function writeWorkView(view) {
+  try {
+    window.localStorage.setItem(WORK_VIEW_KEY, view === 'cards' ? 'cards' : 'board');
+  } catch {
+    /* 偏好存不了不影响看板。 */
+  }
+}
+
+function readWorkFold(columnId) {
+  try {
+    return window.localStorage.getItem(WORK_FOLD_KEY + columnId) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function writeWorkFold(columnId, folded) {
+  try {
+    window.localStorage.setItem(WORK_FOLD_KEY + columnId, folded ? '1' : '0');
+  } catch {
+    /* 同上：收起是偏好，不是数据。 */
+  }
+}
+
+/** 卡片视图的分区顺序：持久化 → 进行中 → 自定义 → 待办 → 已完成；同档保持原顺序。 */
+function cardsOrderOf(columns) {
+  return columns
+    .map((column, index) => ({ column, index }))
+    .sort((left, right) => {
+      const leftRank = WORK_CARD_KIND_RANK[left.column.kind] ?? 2;
+      const rightRank = WORK_CARD_KIND_RANK[right.column.kind] ?? 2;
+      return leftRank - rightRank || left.index - right.index;
+    })
+    .map((entry) => entry.column);
+}
+
+/** 卡片视图里只有「待办」与「已完成」可收起，其余分区常驻。 */
+function isFoldableColumn(column) {
+  return column.kind === 'todo' || column.kind === 'done';
+}
+
+/** 浏览器/Node 都有 `crypto.randomUUID`；没有就退回时间戳+随机串（仍满足 id 正则）。 */
+function randomBoardId() {
+  const scope = typeof globalThis === 'object' ? globalThis.crypto : undefined;
+  if (scope !== undefined && scope !== null && typeof scope.randomUUID === 'function') return scope.randomUUID();
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+}
+
+function makeCard(title) {
+  return { id: 'card_' + randomBoardId(), title: title.trim(), note: '' };
+}
+
+function makeColumn(title) {
+  return { id: 'col_' + randomBoardId(), title: title.trim(), kind: 'custom', cards: [] };
+}
+
+/** 纯函数共用的深拷贝：列与卡都换新对象，调用方拿到的永远是「下一版」。 */
+function cloneColumns(columns) {
+  return columns.map((column) => ({ ...column, cards: column.cards.map((card) => ({ ...card })) }));
+}
+
+function addCardToBoard(columns, columnId, card) {
+  if (countBoardCards(columns) >= BOARD_MAX_CARDS) return null;
+  const next = cloneColumns(columns);
+  const column = next.find((item) => item.id === columnId);
+  if (column === undefined || column.cards.some((item) => item.id === card.id)) return null;
+  column.cards.push({ ...card });
+  return next;
+}
+
+function updateCardInBoard(columns, cardId, patch) {
+  const next = cloneColumns(columns);
+  for (const column of next) {
+    const card = column.cards.find((item) => item.id === cardId);
+    if (card === undefined) continue;
+    if (patch.title !== undefined) card.title = patch.title;
+    if (patch.note !== undefined) card.note = patch.note;
+    return next;
   }
   return null;
 }
 
+function removeCardFromBoard(columns, cardId) {
+  const next = cloneColumns(columns);
+  for (const column of next) {
+    const index = column.cards.findIndex((item) => item.id === cardId);
+    if (index < 0) continue;
+    column.cards.splice(index, 1);
+    return next;
+  }
+  return null;
+}
+
+/** 移动卡片：`toIndex` 是目标列里「插到第几张之前」；同列原位（含插到自己后面）回 null 算 no-op。 */
+function moveCardInBoard(columns, cardId, toColumnId, toIndex) {
+  const next = cloneColumns(columns);
+  let from = null;
+  let fromIndex = -1;
+  for (const column of next) {
+    const index = column.cards.findIndex((item) => item.id === cardId);
+    if (index < 0) continue;
+    from = column;
+    fromIndex = index;
+    break;
+  }
+  if (from === null) return null;
+  const target = next.find((item) => item.id === toColumnId);
+  if (target === undefined) return null;
+  if (from.id === toColumnId) {
+    const clamped = Number.isInteger(toIndex) ? Math.max(0, Math.min(toIndex, from.cards.length)) : from.cards.length - 1;
+    if (clamped === fromIndex || clamped === fromIndex + 1) return null;
+    const [card] = from.cards.splice(fromIndex, 1);
+    from.cards.splice(clamped > fromIndex ? clamped - 1 : clamped, 0, card);
+    return next;
+  }
+  const [card] = from.cards.splice(fromIndex, 1);
+  const insertAt = Number.isInteger(toIndex) ? Math.max(0, Math.min(toIndex, target.cards.length)) : target.cards.length;
+  target.cards.splice(insertAt, 0, card);
+  return next;
+}
+
+function addColumnToBoard(columns, column) {
+  if (columns.length >= BOARD_MAX_COLUMNS || columns.some((item) => item.id === column.id)) return null;
+  return [...cloneColumns(columns), { ...column, cards: [] }];
+}
+
+function updateColumnInBoard(columns, columnId, patch) {
+  if (patch.title === undefined) return null;
+  const next = cloneColumns(columns);
+  const column = next.find((item) => item.id === columnId);
+  if (column === undefined) return null;
+  column.title = patch.title;
+  return next;
+}
+
+/** 删分区：非空列与最后一列一律拒绝（返回 null，由页面说明原因）。 */
+function removeColumnFromBoard(columns, columnId) {
+  if (columns.length <= 1) return null;
+  const column = columns.find((item) => item.id === columnId);
+  if (column === undefined || column.cards.length > 0) return null;
+  return cloneColumns(columns).filter((item) => item.id !== columnId);
+}
+
 function goalStatusOf(goal) {
   return GOAL_STATUS[goal.status] === undefined ? GOAL_STATUS.unknown : GOAL_STATUS[goal.status];
-}
-
-/** 进度口径：列表与详情共用一句 `已勾条件数/条件数 (pct%)`（S6 的详情复用同一措辞）。
-    `doneCount` 由调用方从 `ctx.satisfied` 算出来传进来：列表和详情必须同一个分子，
-    否则勾满两条后详情写 2/2、列表还写 0/2，同一事实两种说法就是假话。
-    没有成功条件的目标不摆百分比（0/0 是假精确），只说「无成功条件」。 */
-function goalProgressText(goal, doneCount) {
-  const total = goal.successCriteria.length;
-  if (total === 0) return '无成功条件';
-  const done = Number.isInteger(doneCount) ? Math.min(Math.max(doneCount, 0), total) : 0;
-  return done + '/' + total + ' (' + Math.round((done / total) * 100) + '%)';
-}
-
-/** 列表一行：母版 `.crow` 的三段（图标 / 原话 / 元信息），整行就是开详情的按钮。
-    `.crow-meta` 内固定顺序：状态徽标 → 到期 → 进度文本。 */
-function renderGoalRow(h, goal, ctx) {
-  const status = goalStatusOf(goal);
-  const focused = ctx.focus !== null && ctx.focus !== undefined
-    && ctx.focus.tab === 'work' && ctx.focus.id === goal.id;
-  /* 勾选状态在组件里（`ctx.satisfied`），列表与详情读同一份：分子的来源只有一个。 */
-  const checked = Array.isArray(ctx.satisfied[goal.id]) ? ctx.satisfied[goal.id] : [];
-  const doneCount = goal.successCriteria.filter((criterion, index) => checked.includes(index)).length;
-  const open = () => ctx.open(goal.id);
-  return h('div', {
-    key: goal.id,
-    className: 'crow' + (focused ? ' is-focus' : ''),
-    'data-dl': 'goal-row',
-    /* 只在命中时才写这个属性：S6/S7 可能用 `[data-focus]` 选行，
-       每行都带 `"false"` 会让选择器命中全部。 */
-    'data-focus': focused ? 'true' : undefined,
-    role: 'button',
-    tabIndex: 0,
-    'aria-label': '打开目标：' + goal.statement,
-    onClick: open,
-    /* 键盘也要能开：Enter / Space，和真按钮一致。 */
-    onKeyDown: (event) => {
-      if (event === null || typeof event !== 'object') return;
-      if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return;
-      if (typeof event.preventDefault === 'function') event.preventDefault();
-      open();
-    },
-  },
-  icon('i-goal', 15),
-  h('h4', { className: 'crow-title' }, goal.statement),
-  h('span', { className: 'crow-meta' },
-    h('span', { className: 'badge badge--' + status.tone }, status.label),
-    h('span', null, goal.dueAt === '' ? '没有截止' : '到期 ' + clockLabel(goal.dueAt)),
-    h('span', { className: 'crow-meta--strong' }, goalProgressText(goal, doneCount))));
 }
 
 /** 目标详情：母版 `.det-card`（卡头动作段 → 标题与元信息 → 成功条件 → 推进表单）。
@@ -7334,7 +8241,7 @@ function renderGoalDetailView(h, goal, ctx) {
       type: 'button',
       className: 'btn btn--ghost btn--compact',
       onClick: () => ctx.close(),
-    }, '← 目标'),
+    }, '← 看板'),
     h('div', { className: 'od-row', style: { '--od-gap': '8px' } },
       /* 问 Diva：走的是 Today 同一条通道（把这句话送进输入条），不是假按钮。
          没有通道（测试里的假宿主、单页渲染）就不画，画了点了没反应才是骗人。 */
@@ -7483,27 +8390,460 @@ function renderGoalDetailView(h, goal, ctx) {
     lastRunSection);
 }
 
-/** 工作页：`.stage-bar` + `.pane#work-pane` 下两个互斥的 `.pane-stack`（列表 / 详情）。
-    滚动归 `.pane`，两个栈都不限高；列表与详情靠 `hidden` 让位，不做路由（D5）。
-    与任务页互跳只改 `DailyPage` 的 `focus`，不开窗口。 */
+/* ── 工作页：目标切换器 + 每目标一块看板 ──────────────────────────────────────
+
+   结构学 Trello：一列一列横向排，卡片在列里；顶部胶囊切目标（epic），
+   点开一个目标就在下面展开它的看板。视觉沿用 `.dl` 的暖纸/白卡/细线。
+
+   四条硬规矩：
+   1. **看板与目标状态分开**：四列是卡片（story）的分类，不改变目标
+      `active/paused/done/blocked`；把卡片拖进「已完成」不会完成目标。
+   2. **整板 CAS**：所有修改先算新 `columns`，再 POST；409 就重读，不本地硬覆盖。
+   3. **读不到就报读不到**：看板失败摆失败块 + 重试，不摆空四列冒充；只有宿主
+      明确说文件不存在才给种子四列。
+   4. **拖拽与按钮两条路**：键盘/触屏不依赖拖放也能完成加、移、编、删。 */
+
+/** 看板读取中：四列形骨架，不先摆空列；卡片视图竖着摆同样的骨架。 */
+function renderBoardSkeleton(h, cardsView) {
+  return h('div', {
+    className: 'wk-skeleton' + (cardsView ? ' wk-skeleton--cards' : ''),
+    'aria-busy': 'true', 'aria-label': '看板读取中',
+  },
+    [0, 1, 2, 3].map((index) => h('div', { key: 'wk-skel-' + index, className: 'wk-col is-skel' },
+      h('span', { className: 'wk-skel-line' }),
+      h('span', { className: 'wk-skel-line' }),
+      h('span', { className: 'wk-skel-line' }))));
+}
+
+/** 一张卡片：默认是标题 + 备注摘要；点开就地变成编辑器（标题/备注/移列/删除）。 */
+function renderBoardCard(h, card, column, index, position, ctx) {
+  if (ctx.editingCard !== null && ctx.editingCard.id === card.id) {
+    return h('div', {
+      key: card.id, className: 'wk-card is-editing' + (ctx.cardsView ? ' wk-card--lg' : ''), 'data-dl': 'board-card', 'data-card': card.id,
+      onKeyDown: (event) => {
+        if (event === null || typeof event !== 'object') return;
+        if (event.key !== 'Escape' && event.key !== 'Esc') return;
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        ctx.closeEditor();
+      },
+    },
+    h('label', { className: 'wk-field' },
+      h('span', null, '标题'),
+      h('input', {
+        id: 'card-editor-title', type: 'text', 'data-autofocus': true,
+        value: ctx.editingCard.title, maxLength: 200,
+        onChange: (event) => ctx.patchEditing({ title: event.target.value }),
+      })),
+    h('label', { className: 'wk-field' },
+      h('span', null, '备注'),
+      h('textarea', {
+        value: ctx.editingCard.note, maxLength: 1000, rows: 2,
+        onChange: (event) => ctx.patchEditing({ note: event.target.value }),
+      })),
+    ctx.cardError === null ? null : h('p', { className: 'wk-error', role: 'alert' }, ctx.cardError),
+    h('div', { className: 'wk-edit-actions' },
+      h('button', { type: 'button', className: 'btn btn--primary btn--compact', disabled: ctx.busy !== '', onClick: ctx.saveCard }, ctx.busy === 'board' ? '…' : '保存'),
+      h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.closeEditor }, '取消')),
+    h('div', { className: 'wk-edit-actions wk-edit-secondary' },
+      h('button', {
+        type: 'button', className: 'btn btn--ghost btn--compact',
+        'aria-label': '移到上一列', title: position.first ? '已经在第一列' : '移到上一列',
+        disabled: ctx.busy !== '' || position.first, onClick: () => ctx.moveCard(card.id, -1),
+      }, '← 移列'),
+      h('button', {
+        type: 'button', className: 'btn btn--ghost btn--compact',
+        'aria-label': '移到下一列', title: position.last ? '已经在最后一列' : '移到下一列',
+        disabled: ctx.busy !== '' || position.last, onClick: () => ctx.moveCard(card.id, 1),
+      }, '移列 →'),
+      ctx.confirmDelete
+        ? null
+        : h('button', {
+          type: 'button', className: 'btn btn--ghost btn--compact wk-danger-text',
+          disabled: ctx.busy !== '', onClick: ctx.askDelete,
+        }, '删除卡片')),
+    ctx.confirmDelete
+      ? h('div', { className: 'wk-confirm' },
+        h('span', { className: 'wk-confirm-text' }, '删除「' + ctx.editingCard.title.slice(0, 24) + '」？'),
+        h('button', { type: 'button', className: 'btn btn--danger btn--compact', disabled: ctx.busy !== '', onClick: ctx.deleteCard }, '真的删除'),
+        h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.cancelDelete }, '取消删除'))
+      : null);
+  }
+  return h('div', {
+    key: card.id,
+    className: 'wk-card' + (ctx.cardsView ? ' wk-card--lg' : '') + (ctx.dragCardId === card.id ? ' is-dragging' : ''),
+    'data-dl': 'board-card',
+    'data-card': card.id,
+    role: 'button',
+    tabIndex: 0,
+    draggable: ctx.busy === '',
+    title: '点开编辑；拖动可换列',
+    'aria-label': '编辑卡片：' + card.title,
+    onClick: () => ctx.openEditor(card),
+    onKeyDown: (event) => {
+      if (event === null || typeof event !== 'object') return;
+      if (event.key !== 'Enter' && event.key !== ' ' && event.key !== 'Spacebar') return;
+      if (typeof event.preventDefault === 'function') event.preventDefault();
+      ctx.openEditor(card);
+    },
+    onDragStart: (event) => {
+      if (event !== null && typeof event === 'object' && event.dataTransfer !== null
+        && typeof event.dataTransfer === 'object' && typeof event.dataTransfer.setData === 'function') {
+        event.dataTransfer.setData('text/plain', card.id);
+      }
+      ctx.onDragStart(card.id);
+    },
+    onDragEnd: ctx.onDragEnd,
+    onDragOver: (event) => {
+      if (event !== null && typeof event === 'object') {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        if (typeof event.stopPropagation === 'function') event.stopPropagation();
+      }
+      ctx.onDragOver(column.id, index);
+    },
+    onDrop: (event) => {
+      if (event !== null && typeof event === 'object') {
+        if (typeof event.preventDefault === 'function') event.preventDefault();
+        if (typeof event.stopPropagation === 'function') event.stopPropagation();
+      }
+      ctx.onDrop(column.id, index);
+    },
+  },
+  h('span', { className: 'wk-card-title' }, card.title),
+  card.note === '' ? null : h('span', { className: 'wk-card-note' }, card.note));
+}
+
+/** 一列：列头（语义点 + 标题 + 张数 + 加卡/编辑列）+ 卡片 + 列底加卡。
+    卡片视图里换成整行大卡；待办与已完成多一枚收起按钮，收起后只留列头。 */
+function renderBoardColumn(h, column, columnIndex, ctx) {
+  const cardsView = ctx.cardsView === true;
+  const editing = ctx.editingColumn !== null && ctx.editingColumn.id === column.id;
+  const adding = ctx.addingCard === column.id;
+  const full = column.cards.length >= BOARD_MAX_CARDS;
+  const collapsible = cardsView && isFoldableColumn(column);
+  const folded = collapsible && ctx.isFolded(column.id);
+  const position = { first: columnIndex === 0, last: columnIndex === ctx.displayColumns.length - 1 };
+  return h('section', {
+    key: column.id,
+    className: 'wk-col' + (cardsView ? ' wk-col--cards' : '') + (ctx.dropColumnId === column.id ? ' is-drop' : ''),
+    'data-dl': 'board-column',
+    'data-col': column.id,
+    onDragOver: (event) => {
+      if (folded) return;
+      if (event !== null && typeof event === 'object' && typeof event.preventDefault === 'function') event.preventDefault();
+      ctx.onDragOver(column.id, column.cards.length);
+    },
+    onDrop: (event) => {
+      if (folded) return;
+      if (event !== null && typeof event === 'object' && typeof event.preventDefault === 'function') event.preventDefault();
+      ctx.onDrop(column.id, column.cards.length);
+    },
+  },
+  h('div', { className: 'wk-col-head' },
+    collapsible
+      ? h('button', {
+        key: 'fold', type: 'button', className: 'wk-col-toggle',
+        'aria-expanded': folded ? 'false' : 'true',
+        'aria-label': (folded ? '展开「' : '收起「') + column.title + '」',
+        title: folded ? '展开' : '收起',
+        onClick: () => ctx.toggleFold(column.id),
+      }, icon('i-chev', 12))
+      : null,
+    h('span', { className: 'wk-col-dot', 'data-kind': column.kind, 'aria-hidden': 'true' }),
+    editing
+      ? h('input', {
+        type: 'text', className: 'wk-col-input', value: ctx.editingColumn.title, maxLength: 40,
+        'aria-label': '分区名字', onChange: (event) => ctx.patchColumn({ title: event.target.value }),
+      })
+      : h('div', { className: 'wk-col-title-wrap' },
+        h('h3', { className: 'wk-col-title' }, column.title),
+        column.kind === 'persistent' ? h('span', { className: 'wk-col-sub' }, '长期、反复做') : null),
+    h('span', { className: 'wk-col-count' }, String(column.cards.length)),
+    h('div', { className: 'wk-col-actions' },
+      h('button', {
+        type: 'button', className: 'wk-col-edit-btn', 'aria-label': '编辑分区「' + column.title + '」',
+        disabled: ctx.busy !== '' || adding, onClick: () => ctx.startEditColumn(column),
+      }, '编辑'))),
+  h('div', { className: 'wk-col-body', hidden: folded },
+    editing
+      ? h('div', { className: 'wk-col-edit' },
+        ctx.columnError === null ? null : h('p', { className: 'wk-error', role: 'alert' }, ctx.columnError),
+        h('div', { className: 'wk-edit-actions' },
+          h('button', { type: 'button', className: 'btn btn--primary btn--compact', disabled: ctx.busy !== '', onClick: ctx.saveColumn }, '保存'),
+          h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.cancelColumn }, '取消')),
+        h('div', { className: 'wk-edit-actions' },
+          ctx.confirmColumnDelete
+            ? h('button', { type: 'button', className: 'btn btn--danger btn--compact', disabled: ctx.busy !== '', onClick: ctx.deleteColumn }, '真的删除分区')
+            : h('button', { type: 'button', className: 'btn btn--ghost btn--compact wk-danger-text', disabled: ctx.busy !== '', onClick: ctx.deleteColumn }, '删除分区'),
+          ctx.confirmColumnDelete
+            ? h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.cancelColumn }, '取消删除')
+            : null))
+      : null,
+    h('div', { className: 'wk-cards' },
+      column.cards.map((card, index) => renderBoardCard(h, card, column, index, position, ctx))),
+    adding
+      ? h('div', { className: 'wk-add-form' },
+        h('input', {
+          type: 'text', className: 'wk-card-input', value: ctx.cardDraft, maxLength: 200,
+          placeholder: '这张卡片要做什么',
+          onChange: (event) => ctx.setCardDraft(event.target.value),
+          onKeyDown: (event) => {
+            if (event === null || typeof event !== 'object') return;
+            if (event.key === 'Enter') {
+              if (typeof event.preventDefault === 'function') event.preventDefault();
+              ctx.submitCard();
+            }
+            if (event.key === 'Escape') ctx.cancelAddCard();
+          },
+        }),
+        ctx.cardError === null ? null : h('p', { className: 'wk-error', role: 'alert' }, ctx.cardError),
+        h('div', { className: 'wk-edit-actions' },
+          h('button', { type: 'button', className: 'btn btn--primary btn--compact', disabled: ctx.busy !== '', onClick: ctx.submitCard }, ctx.busy === 'board' ? '…' : '添加'),
+          h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.cancelAddCard }, '取消')))
+      : h('button', {
+        type: 'button', className: 'wk-add', disabled: ctx.busy !== '' || full,
+        title: full ? '一块看板最多 200 张卡片' : '添加卡片',
+        'aria-label': full ? '这一列已满：一块看板最多 200 张卡片' : '添加卡片到「' + column.title + '」',
+        onClick: () => ctx.startAddCard(column.id),
+      }, full ? null : icon('i-plus', 12), full ? '已满 200 张卡片' : '添加卡片')));
+}
+
+/** 看板头卡：目标原话 + 目标状态 + 完成条件条数 + 卡片总数 + 视图切换 + 目标详情入口。 */
+function renderBoardHeader(h, goal, ctx) {
+  const status = goalStatusOf(goal);
+  const cards = ctx.boardReady ? countBoardCards(ctx.columns) : null;
+  return h('div', { className: 'wk-head panel', 'data-dl': 'board-head' },
+    h('div', { className: 'wk-head-main' },
+      h('h2', { className: 'wk-title', title: goal.statement }, goal.statement),
+      h('div', { className: 'wk-meta' },
+        h('span', { className: 'badge badge--' + status.tone }, status.label),
+        h('span', null, '完成条件 ' + goal.successCriteria.length + ' 条'),
+        h('span', null, cards === null
+          ? (ctx.boardFailed ? '看板没读到' : '看板读取中…')
+          : cards + ' 张卡片'))),
+    h('div', { className: 'wk-head-actions' },
+      /* 视图切换只改怎么看，不改数据：看板是横向 Trello 列，卡片是纵向大卡。 */
+      h('div', { className: 'wk-view', role: 'group', 'aria-label': '看板视图' },
+        h('button', {
+          type: 'button', id: 'btn-work-view-board', className: 'wk-view-opt',
+          'aria-pressed': ctx.view === 'board' ? 'true' : 'false',
+          title: '横向分区看板', onClick: () => ctx.switchView('board'),
+        }, '看板'),
+        h('button', {
+          type: 'button', id: 'btn-work-view-cards', className: 'wk-view-opt',
+          'aria-pressed': ctx.view === 'cards' ? 'true' : 'false',
+          title: '纵向大卡片', onClick: () => ctx.switchView('cards'),
+        }, '卡片')),
+      h('button', {
+        type: 'button', className: 'btn btn--secondary btn--compact', id: 'btn-work-add-column',
+        disabled: ctx.busy !== '' || ctx.columns.length >= BOARD_MAX_COLUMNS,
+        title: ctx.columns.length >= BOARD_MAX_COLUMNS ? '最多 12 个分区' : '添加分区',
+        onClick: ctx.startAddColumn,
+      }, icon('i-plus', 12), ctx.columns.length >= BOARD_MAX_COLUMNS ? '已满 12 个分区' : '添加分区'),
+      h('button', {
+        type: 'button', className: 'btn btn--secondary btn--compact', id: 'btn-work-goal-detail',
+        onClick: ctx.openDetail,
+      }, '目标详情')));
+}
+
+/** 列区末尾的「添加分区 / 满 12 个」控件；看板与卡片两个视图共用。 */
+function renderAddColumnControl(h, ctx) {
+  if (ctx.columns.length >= BOARD_MAX_COLUMNS) {
+    return h('div', { key: 'wk-add-col-full', className: 'wk-add-col is-full' }, '最多 12 个分区');
+  }
+  if (!ctx.addingColumn) {
+    return h('button', {
+      key: 'wk-add-col', type: 'button', className: 'wk-add-col',
+      disabled: ctx.busy !== '', onClick: ctx.startAddColumn,
+    }, icon('i-plus', 13), '添加分区');
+  }
+  return h('div', { key: 'wk-add-col-form', className: 'wk-add-col-form' },
+    h('input', {
+      id: 'new-column-title',
+      type: 'text', className: 'wk-card-input', value: ctx.columnDraft, maxLength: 40,
+      placeholder: '分区名字（例如：本周）',
+      onChange: (event) => ctx.setColumnDraft(event.target.value),
+      onKeyDown: (event) => {
+        if (event === null || typeof event !== 'object') return;
+        if (event.key === 'Enter') {
+          if (typeof event.preventDefault === 'function') event.preventDefault();
+          ctx.submitColumn();
+        }
+        if (event.key === 'Escape') ctx.cancelAddColumn();
+      },
+    }),
+    ctx.columnError === null ? null : h('p', { className: 'wk-error', role: 'alert' }, ctx.columnError),
+    h('div', { className: 'wk-edit-actions' },
+      h('button', {
+        type: 'button', id: 'btn-new-column-submit', className: 'btn btn--primary btn--compact',
+        disabled: ctx.busy !== '', onClick: ctx.submitColumn,
+      }, '添加分区'),
+      h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.cancelAddColumn }, '取消')));
+}
+
+/** 看板主体：看板视图横向滚动列区；卡片视图纵向大卡，末尾同样能加分区。 */
+function renderBoardBody(h, ctx) {
+  const foot = h('p', { className: 'wk-foot' }, '卡片进「已完成」只代表这张卡做完；目标完成仍要在「目标详情」里逐条勾满成功条件。');
+  if (ctx.cardsView) {
+    return h('div', { className: 'wk-board-area wk-board-area--cards' },
+      h('div', { className: 'wk-card-list' },
+        ctx.displayColumns.map((column, index) => renderBoardColumn(h, column, index, ctx)),
+        renderAddColumnControl(h, ctx)),
+      foot);
+  }
+  const columnArea = h('div', {
+    className: 'wk-scroll',
+    ref: ctx.scrollRef,
+    onScroll: ctx.onScrollBoard,
+  },
+  ctx.columns.map((column, index) => renderBoardColumn(h, column, index, ctx)),
+  renderAddColumnControl(h, ctx));
+
+  return h('div', { className: 'wk-board-area' },
+    h('div', { className: 'wk-scroll-wrap' },
+      h('button', {
+        type: 'button', className: 'wk-scroll-btn wk-scroll-btn--prev',
+        'aria-label': '向左滚动看板', title: '向左滚动',
+        disabled: !ctx.scrollState.left, onClick: () => ctx.scrollBoard(-1),
+      }, icon('i-chev-l', 14)),
+      columnArea,
+      h('button', {
+        type: 'button', className: 'wk-scroll-btn wk-scroll-btn--next',
+        'aria-label': '向右滚动看板', title: '向右滚动',
+        disabled: !ctx.scrollState.right, onClick: () => ctx.scrollBoard(1),
+      }, icon('i-chev-r', 14))),
+    foot);
+}
+
+/** 新建目标弹窗的主体：原话 + 完成条件（一行一条）。 */
+function renderNewGoalForm(h, ctx) {
+  return h('div', { className: 'wk-form' },
+    h('label', { className: 'dl-assist-field' },
+      h('span', null, '目标（原话）'),
+      h('textarea', {
+        id: 'new-goal-statement',
+        value: ctx.draft.statement, maxLength: 2000, rows: 3, placeholder: '想做成什么事',
+        'data-autofocus': true,
+        onChange: (event) => ctx.patchDraft({ statement: event.target.value }),
+      })),
+    h('label', { className: 'dl-assist-field' },
+      h('span', null, '完成条件（一行一条）'),
+      h('textarea', {
+        id: 'new-goal-criteria',
+        value: ctx.draft.criteria, rows: 4, placeholder: '至少一条；完成目标时要逐条勾满',
+        onChange: (event) => ctx.patchDraft({ criteria: event.target.value }),
+      })),
+    ctx.draftError === null ? null : h('p', { className: 'wk-error', role: 'alert' }, ctx.draftError));
+}
+
+/** 工作页：目标切换器 + 选中目标的看板；目标详情仍是同页第二个栈（`hidden` 互斥）。 */
 function WorkView(props) {
   const { focus = null, onOpenSchedule = null, onOpenTrace = null, onAsk = null } = props ?? {};
-  const { createElement: h, useState, useEffect } = useReact();
+  const { createElement: h, useState, useEffect, useRef } = useReact();
   const { view, refresh } = useAssistPage(fetchWorkState);
+  const [selectedId, setSelectedId] = useState('');
+  const [workView, setWorkView] = useState(readWorkView());
+  const [folded, setFolded] = useState({});
+  const [board, setBoard] = useState({ state: 'idle', data: null, error: null });
+  const [boardAttempt, setBoardAttempt] = useState(0);
   const [openId, setOpenId] = useState(null);
   const [satisfied, setSatisfied] = useState({});
   const [busy, setBusy] = useState('');
   const [errors, setErrors] = useState({});
   const [note, setNote] = useState(null);
   const [advancing, setAdvancing] = useState(null);
+  const [boardError, setBoardError] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState({ statement: '', criteria: '' });
+  const [creatingBusy, setCreatingBusy] = useState(false);
+  const [draftError, setDraftError] = useState(null);
+  const [addingCard, setAddingCard] = useState(null);
+  const [cardDraft, setCardDraft] = useState('');
+  const [cardError, setCardError] = useState(null);
+  const [editingCard, setEditingCard] = useState(null);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editingColumn, setEditingColumn] = useState(null);
+  const [columnError, setColumnError] = useState(null);
+  const [addingColumn, setAddingColumn] = useState(false);
+  const [columnDraft, setColumnDraft] = useState('');
+  const [dragCardId, setDragCardId] = useState('');
+  const [dropColumnId, setDropColumnId] = useState('');
+  const [dropIndex, setDropIndex] = useState(-1);
+  const [confirmColumnDelete, setConfirmColumnDelete] = useState(false);
+  const [scrollState, setScrollState] = useState({ left: false, right: false });
+  const scrollRef = useRef(null);
+  const lastCardId = useRef('');
 
-  /* 从任务页（或任务行的关联目标）跳过来：把那一页打开成详情。 */
+  const rows = view.state === 'ready' && view.data !== null ? view.data.goals : [];
+  const schedules = view.state === 'ready' && view.data !== null ? view.data.schedules : [];
+  const adapter = view.state === 'ready' && view.data !== null ? view.data.adapter : '';
+  const loading = view.state === 'loading';
+  const failed = view.state === 'failed';
+  const selectedGoal = rows.find((item) => item.id === selectedId) ?? null;
+  const columns = board.state === 'ready' && board.data !== null ? board.data.columns : [];
+  const visibleColumns = workView === 'cards' ? cardsOrderOf(columns) : columns;
+  const goal = openId === null ? null : rows.find((item) => item.id === openId) ?? null;
+  const goalIdsKey = rows.map((item) => item.id).join('|');
+
+  /* 默认选中：列表变了也只在「当前没选 / 选的没了」时换，不打断用户。
+     `focus` 从任务页跳进来时优先选它（由下面的 effect 落选中状态）。 */
+  useEffect(() => {
+    if (rows.length === 0) {
+      if (selectedId !== '') setSelectedId('');
+      return;
+    }
+    if (selectedId === '' || !rows.some((item) => item.id === selectedId)) setSelectedId(rows[0].id);
+  }, [goalIdsKey]);
+
+  /* 选中目标 → 读它的看板。切目标时先保留旧板过渡成 loading，避免闪一屏空态。
+     同时清掉所有就地编辑状态：默认四列的 id 在每块看板都一样，草稿带到新板会上错地方。 */
+  useEffect(() => {
+    if (selectedId === '') {
+      setBoard({ state: 'idle', data: null, error: null });
+      return undefined;
+    }
+    setAddingCard(null);
+    setCardDraft('');
+    setCardError(null);
+    setEditingCard(null);
+    setConfirmDelete(false);
+    setEditingColumn(null);
+    setColumnError(null);
+    setConfirmColumnDelete(false);
+    setAddingColumn(false);
+    setColumnDraft('');
+    setBoardError(null);
+    setDragCardId('');
+    setDropColumnId('');
+    setDropIndex(-1);
+    let alive = true;
+    setBoard((previous) => (previous.data !== null && previous.data.goalId === selectedId
+      ? { state: 'ready', data: previous.data, error: null }
+      : { state: 'loading', data: null, error: null }));
+    (async () => {
+      const reply = await dailyCall(BOARDS_API + '?goalId=' + encodeURIComponent(selectedId));
+      if (!alive) return;
+      if (reply.ok !== true) {
+        setBoard({ state: 'failed', data: null, error: { code: reply.code, message: reply.message } });
+        return;
+      }
+      const next = boardOf(reply.body);
+      if (next === null) {
+        setBoard({ state: 'failed', data: null, error: { code: 'bad_response', message: '宿主返回的看板形状不对。' } });
+        return;
+      }
+      setBoard({ state: 'ready', data: next, error: null });
+    })();
+    return () => { alive = false; };
+  }, [selectedId, boardAttempt]);
+
+  /* 任务页「去工作页」：选中对应目标，落在看板上；详情由目标头卡里的按钮另开。 */
   useEffect(() => {
     if (focus === null || focus.tab !== 'work') return;
-    setOpenId(focus.id);
+    setOpenId(null);
+    setSelectedId(focus.id);
   }, [focus === null ? '' : focus.id]);
 
-  /* 互跳命中的那一行可能在屏幕外：把它带进视野。没有 DOM（测试里的假宿主）就安静跳过。
+  /* 互跳命中的目标胶囊可能在屏幕外：把它带进视野。没有 DOM（测试里的假宿主）就安静跳过。
      `focus` 只管高亮，不当持久选中态——点页签时 DailyPage 会清掉它（Review Focus 5）。 */
   useEffect(() => {
     if (focus === null || focus.tab !== 'work') return;
@@ -7512,26 +8852,86 @@ function WorkView(props) {
       ? scope.querySelector('#work-pane [data-focus="true"]')
       : null;
     if (node !== null && node !== undefined && typeof node.scrollIntoView === 'function') {
-      node.scrollIntoView({ block: 'nearest' });
+      node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
     }
-  }, [focus === null ? '' : focus.id]);
+  }, [focus === null ? '' : focus.id, selectedId]);
 
-  const submit = async (goal, action, payload) => {
+  /* 添加分区的表单在列区末尾；从看板头卡点进来时把它滚进视野（窄面板里尤其重要）。
+     没有 DOM（测试里的假宿主）就安静跳过。 */
+  useEffect(() => {
+    if (!addingColumn) return;
+    const scope = typeof document === 'undefined' ? null : document;
+    const node = scope !== null && typeof scope.querySelector === 'function' ? scope.querySelector('.wk-scroll') : null;
+    if (node !== null && node !== undefined && typeof node.scrollTo === 'function') {
+      node.scrollTo({ left: node.scrollWidth, behavior: 'smooth' });
+    }
+  }, [addingColumn]);
+
+  /* 横向滚动把手：列放不下时给左右各一枚，不依赖浏览器是否显示细滚动条。 */
+  const measureScroll = () => {
+    const node = scrollRef.current;
+    if (node === null || node === undefined) return;
+    const width = typeof node.clientWidth === 'number' ? node.clientWidth : 0;
+    const total = typeof node.scrollWidth === 'number' ? node.scrollWidth : 0;
+    const left = typeof node.scrollLeft === 'number' ? node.scrollLeft : 0;
+    setScrollState({ left: left > 4, right: left + width < total - 4 });
+  };
+
+  const scrollBoard = (direction) => {
+    const node = scrollRef.current;
+    if (node === null || node === undefined || typeof node.scrollBy !== 'function') return;
+    node.scrollBy({ left: direction * 240, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    if (board.state !== 'ready' || workView !== 'board') return undefined;
+    measureScroll();
+    if (typeof ResizeObserver !== 'function') return undefined;
+    const node = scrollRef.current;
+    if (node === null || node === undefined) return undefined;
+    const observer = new ResizeObserver(() => measureScroll());
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [board.state, board.data === null ? -1 : board.data.version, columns.length, addingColumn, workView]);
+
+  /* 打开卡片编辑器：焦点送进标题框；关闭后把焦点还给原卡片。 */
+  useEffect(() => {
+    if (editingCard === null) return;
+    const scope = typeof document === 'undefined' ? null : document;
+    const node = scope !== null && typeof scope.querySelector === 'function'
+      ? scope.querySelector('#card-editor-title')
+      : null;
+    if (node !== null && node !== undefined && typeof node.focus === 'function') node.focus();
+  }, [editingCard === null ? '' : editingCard.id]);
+
+  useEffect(() => {
+    if (editingCard !== null) return;
+    const id = lastCardId.current;
+    if (id === '') return;
+    lastCardId.current = '';
+    const scope = typeof document === 'undefined' ? null : document;
+    const node = scope !== null && typeof scope.querySelector === 'function'
+      ? scope.querySelector('[data-card="' + id + '"]')
+      : null;
+    if (node !== null && node !== undefined && typeof node.focus === 'function') node.focus();
+  }, [editingCard === null ? '' : editingCard.id]);
+
+  const submit = async (target, action, payload) => {
     if (busy !== '') return;
-    setBusy(goal.id + ':' + action);
+    setBusy(target.id + ':' + action);
     setAdvancing(null);
     setErrors((previous) => {
       const next = { ...previous };
-      delete next[goal.id];
+      delete next[target.id];
       return next;
     });
-    const result = await runGoalAction(goal, action, payload);
+    const result = await runGoalAction(target, action, payload);
     setBusy('');
     if (result.ok === true) {
-      setNote({ tone: 'ok', text: GOAL_ACTION_LABEL[action] + '已提交：' + goal.statement.slice(0, 30) });
+      setNote({ tone: 'ok', text: GOAL_ACTION_LABEL[action] + '已提交：' + target.statement.slice(0, 30) });
     } else {
       setNote(null);
-      setErrors((previous) => ({ ...previous, [goal.id]: { code: result.code, message: result.message } }));
+      setErrors((previous) => ({ ...previous, [target.id]: { code: result.code, message: result.message } }));
     }
     refresh();
   };
@@ -7542,77 +8942,491 @@ function WorkView(props) {
     return { ...previous, [goalId]: next };
   });
 
-  const rows = view.state === 'ready' && view.data !== null ? view.data.goals : [];
-  const schedules = view.state === 'ready' && view.data !== null ? view.data.schedules : [];
-  const adapter = view.state === 'ready' && view.data !== null ? view.data.adapter : '';
-  const goal = openId === null ? null : rows.find((item) => item.id === openId) ?? null;
-  const ctx = {
+  const refreshAll = () => {
+    setBoardError(null);
+    setBoardAttempt((value) => value + 1);
+    refresh();
+  };
+
+  /* 切视图只换排版：就地编辑不跨视图带过去，避免在看不见的卡片上留着编辑器。 */
+  const switchView = (next) => {
+    if (next !== 'board' && next !== 'cards') return;
+    if (next === workView) return;
+    writeWorkView(next);
+    setWorkView(next);
+    setEditingCard(null);
+    setConfirmDelete(false);
+    setCardError(null);
+    setAddingCard(null);
+    setCardDraft('');
+    setEditingColumn(null);
+    setConfirmColumnDelete(false);
+    setColumnError(null);
+    setAddingColumn(false);
+    setColumnDraft('');
+    setDragCardId('');
+    setDropColumnId('');
+    setDropIndex(-1);
+  };
+
+  /* 收起是偏好：按列 id 记在本地，刷新后待办/已完成还照旧收起。 */
+  const isFolded = (columnId) => (folded[columnId] !== undefined ? folded[columnId] : readWorkFold(columnId));
+
+  const toggleFold = (columnId) => {
+    const next = !isFolded(columnId);
+    writeWorkFold(columnId, next);
+    setFolded((previous) => ({ ...previous, [columnId]: next }));
+  };
+
+  /* 整板保存：唯一写入口。先算新 columns，再带 `expectedVersion` 发；成功用回包换板。 */
+  const saveColumns = async (next) => {
+    const current = board.data;
+    if (current === null || busy !== '') return false;
+    setBusy('board');
+    setBoardError(null);
+    const reply = await dailyCall(BOARDS_API, {
+      goalId: current.goalId,
+      expectedVersion: current.version,
+      columns: next,
+    });
+    setBusy('');
+    if (reply.ok === true) {
+      const updated = boardOf(reply.body);
+      if (updated === null) {
+        setBoardError({ code: 'bad_response', message: '宿主保存后返回的看板形状不对。' });
+        return false;
+      }
+      setBoard({ state: 'ready', data: updated, error: null });
+      return true;
+    }
+    if (reply.code === 'version_conflict') {
+      setNote({ tone: 'warn', text: '这块看板刚被别处改过，已刷新到最新版本；刚才那一步没生效，请再来一次。' });
+      setBoardError({ code: 'version_conflict', message: '看板已被别处改过；已重读，请再操作一次。' });
+      setBoardAttempt((value) => value + 1);
+      return false;
+    }
+    setBoardError({ code: reply.code, message: reply.message });
+    return false;
+  };
+
+  const startAddCard = (columnId) => {
+    setAddingCard(columnId);
+    setCardDraft('');
+    setCardError(null);
+    setEditingCard(null);
+    setEditingColumn(null);
+  };
+
+  const cancelAddCard = () => {
+    setAddingCard(null);
+    setCardDraft('');
+    setCardError(null);
+  };
+
+  const submitCard = async () => {
+    if (addingCard === null || busy !== '') return;
+    const title = cardDraft.trim();
+    if (title === '') {
+      setCardError('卡片需要标题。');
+      return;
+    }
+    const next = addCardToBoard(columns, addingCard, makeCard(title));
+    if (next === null) {
+      setCardError('这块看板最多 200 张卡片。');
+      return;
+    }
+    setCardError(null);
+    const saved = await saveColumns(next);
+    if (saved) setCardDraft('');
+  };
+
+  const openEditor = (card) => {
+    lastCardId.current = card.id;
+    setEditingCard({ id: card.id, title: card.title, note: card.note });
+    setConfirmDelete(false);
+    setCardError(null);
+    setAddingCard(null);
+    setEditingColumn(null);
+    setAddingColumn(false);
+  };
+
+  const closeEditor = () => {
+    setEditingCard(null);
+    setConfirmDelete(false);
+    setCardError(null);
+  };
+
+  const patchEditing = (patch) => setEditingCard((previous) => (previous === null ? previous : { ...previous, ...patch }));
+
+  const saveCard = async () => {
+    if (editingCard === null || busy !== '') return;
+    const title = editingCard.title.trim();
+    if (title === '') {
+      setCardError('卡片需要标题。');
+      return;
+    }
+    const next = updateCardInBoard(columns, editingCard.id, { title, note: editingCard.note.trim() });
+    if (next === null) {
+      setCardError('这张卡片已经不在这块看板里了。');
+      return;
+    }
+    setCardError(null);
+    const saved = await saveColumns(next);
+    if (saved) closeEditor();
+  };
+
+  const deleteCard = async () => {
+    if (editingCard === null || busy !== '') return;
+    const next = removeCardFromBoard(columns, editingCard.id);
+    if (next === null) {
+      setCardError('这张卡片已经不在这块看板里了。');
+      return;
+    }
+    const saved = await saveColumns(next);
+    if (saved) closeEditor();
+  };
+
+  const moveCard = async (cardId, direction) => {
+    if (busy !== '') return;
+    /* 卡片视图的分区顺序和存储顺序不同，「← 移列 / 移列 →」按用户看到的顺序走。 */
+    const at = visibleColumns.findIndex((column) => column.cards.some((card) => card.id === cardId));
+    if (at < 0) return;
+    const target = visibleColumns[at + direction];
+    if (target === undefined) return;
+    const next = moveCardInBoard(columns, cardId, target.id, target.cards.length);
+    if (next === null) return;
+    const saved = await saveColumns(next);
+    if (!saved) return;
+    /* 编辑器保持打开，可以连按移到更远的列；把卡片带进视野（拖拽之外的第二条路）。 */
+    if (typeof setTimeout !== 'function') return;
+    setTimeout(() => {
+      const scope = typeof document === 'undefined' ? null : document;
+      const node = scope !== null && typeof scope.querySelector === 'function'
+        ? scope.querySelector('[data-card="' + cardId + '"]')
+        : null;
+      if (node !== null && node !== undefined && typeof node.scrollIntoView === 'function') {
+        node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      }
+    }, 0);
+  };
+
+  const dropOnColumn = async (columnId, index) => {
+    const cardId = dragCardId;
+    setDragCardId('');
+    setDropColumnId('');
+    setDropIndex(-1);
+    if (cardId === '' || busy !== '') return;
+    const next = moveCardInBoard(columns, cardId, columnId, index);
+    if (next === null) return;
+    await saveColumns(next);
+  };
+
+  const startEditColumn = (column) => {
+    setEditingColumn({ id: column.id, title: column.title });
+    setColumnError(null);
+    setConfirmColumnDelete(false);
+    setAddingColumn(false);
+  };
+
+  const patchColumn = (patch) => setEditingColumn((previous) => (previous === null ? previous : { ...previous, ...patch }));
+
+  const saveColumn = async () => {
+    if (editingColumn === null || busy !== '') return;
+    const title = editingColumn.title.trim();
+    if (title === '') {
+      setColumnError('分区需要一个名字。');
+      return;
+    }
+    const next = updateColumnInBoard(columns, editingColumn.id, { title });
+    if (next === null) {
+      setColumnError('这个分区已经不在这块看板里了。');
+      return;
+    }
+    setColumnError(null);
+    const saved = await saveColumns(next);
+    if (saved) {
+      setEditingColumn(null);
+      setColumnError(null);
+      setConfirmColumnDelete(false);
+    }
+  };
+
+  const cancelColumn = () => {
+    setEditingColumn(null);
+    setColumnError(null);
+    setConfirmColumnDelete(false);
+  };
+
+  const deleteColumn = async () => {
+    if (editingColumn === null || busy !== '') return;
+    const column = columns.find((item) => item.id === editingColumn.id);
+    if (column === undefined) return;
+    if (column.cards.length > 0) {
+      setColumnError('这一列还有 ' + column.cards.length + ' 张卡片，先移走才能删。');
+      setConfirmColumnDelete(false);
+      return;
+    }
+    if (columns.length <= 1) {
+      setColumnError('至少要留一个分区。');
+      setConfirmColumnDelete(false);
+      return;
+    }
+    /* 破坏性操作两步：第一次只把按钮换成「真的删除分区」。 */
+    if (!confirmColumnDelete) {
+      setConfirmColumnDelete(true);
+      return;
+    }
+    const next = removeColumnFromBoard(columns, editingColumn.id);
+    if (next === null) {
+      setColumnError('这个分区现在不能删。');
+      setConfirmColumnDelete(false);
+      return;
+    }
+    const saved = await saveColumns(next);
+    if (saved) {
+      setEditingColumn(null);
+      setColumnError(null);
+      setConfirmColumnDelete(false);
+    }
+  };
+
+  const startAddColumn = () => {
+    setAddingColumn(true);
+    setColumnDraft('');
+    setColumnError(null);
+    setEditingColumn(null);
+    setConfirmColumnDelete(false);
+  };
+
+  const cancelAddColumn = () => {
+    setAddingColumn(false);
+    setColumnDraft('');
+    setColumnError(null);
+    setConfirmColumnDelete(false);
+  };
+
+  const submitColumn = async () => {
+    if (busy !== '') return;
+    const title = columnDraft.trim();
+    if (title === '') {
+      setColumnError('分区需要一个名字。');
+      return;
+    }
+    const next = addColumnToBoard(columns, makeColumn(title));
+    if (next === null) {
+      setColumnError('最多 12 个分区。');
+      return;
+    }
+    setColumnError(null);
+    const saved = await saveColumns(next);
+    if (saved) {
+      setAddingColumn(false);
+      setColumnDraft('');
+    }
+  };
+
+  const createGoal = async () => {
+    const statement = draft.statement.trim();
+    const criteria = draft.criteria.split(/\r?\n/).map((line) => line.trim()).filter((line) => line !== '');
+    if (statement === '') {
+      setDraftError('写一句目标原话。');
+      return;
+    }
+    if (criteria.length === 0) {
+      setDraftError('至少写一条完成条件。');
+      return;
+    }
+    if (criteria.length > 20) {
+      setDraftError('最多 20 条完成条件。');
+      return;
+    }
+    if (creatingBusy) return;
+    setCreatingBusy(true);
+    setDraftError(null);
+    const reply = await assistCall('/goals', {
+      action: 'upsert',
+      input: { statement, successCriteria: criteria },
+    });
+    setCreatingBusy(false);
+    if (reply.ok !== true) {
+      setDraftError('创建失败（' + reply.code + '）：' + reply.message);
+      return;
+    }
+    const item = reply.body !== null && typeof reply.body === 'object' ? reply.body.item : null;
+    const id = item !== null && typeof item === 'object' && typeof item.id === 'string' ? item.id : '';
+    setCreating(false);
+    setDraft({ statement: '', criteria: '' });
+    setNote({ tone: 'ok', text: '目标已创建：' + statement.slice(0, 30) });
+    if (id !== '') setSelectedId(id);
+    refresh();
+  };
+
+  const detailCtx = {
     focus, schedules, satisfied, errors, setErrors, busy, advancing, setAdvancing,
     submit, toggle, onOpenSchedule, onOpenTrace, onAsk,
     open: (id) => setOpenId(id),
     close: () => setOpenId(null),
   };
-  const loading = view.state === 'loading';
-  const failed = view.state === 'failed';
-  /* 节标题旁的计数：读盘中写「读取中」、失败写「没读到」，都不拿 0 冒充结果（R7）。 */
-  const countOf = (text) => (loading ? '读取中' : failed ? '没读到' : text);
 
-  /* 一节三段式：`.sec-group > .sec(h2 + .sec-count) + 面板`。工作页三节没有折叠钮
-     （母版 F-1b 只有 h2 与计数），所以不复用 Today 的 SecGroup——那个多画一个 .tog-btn。 */
-  const secGroup = (title, countText, countId, body) => h('div', { className: 'sec-group' },
-    h('div', { className: 'sec', 'data-dl': 'sec' },
-      h('h2', null, title),
-      h('span', { className: 'sec-count', id: countId, 'data-dl': 'sec-count' }, countText)),
-    body);
+  const boardCtx = {
+    columns, busy, boardError, boardReady: board.state === 'ready', boardFailed: board.state === 'failed',
+    view: workView, switchView, cardsView: workView === 'cards', displayColumns: visibleColumns,
+    isFolded, toggleFold,
+    addingCard, cardDraft, cardError,
+    editingCard, confirmDelete,
+    editingColumn, columnError, confirmColumnDelete,
+    addingColumn, columnDraft,
+    dragCardId, dropColumnId, dropIndex,
+    scrollState, scrollRef, scrollBoard,
+    onScrollBoard: measureScroll,
+    setCardDraft, setColumnDraft, setConfirmDelete,
+    cancelDelete: () => setConfirmDelete(false),
+    openDetail: () => {
+      if (selectedGoal !== null) setOpenId(selectedGoal.id);
+    },
+    startAddCard, cancelAddCard, submitCard,
+    openEditor, closeEditor, patchEditing, saveCard,
+    askDelete: () => setConfirmDelete(true), deleteCard, moveCard,
+    startEditColumn, patchColumn, saveColumn, cancelColumn, deleteColumn,
+    startAddColumn, cancelAddColumn, submitColumn,
+    onDragStart: (cardId) => {
+      setDragCardId(cardId);
+      setDropColumnId('');
+      setDropIndex(-1);
+    },
+    onDragEnd: () => {
+      setDragCardId('');
+      setDropColumnId('');
+      setDropIndex(-1);
+    },
+    onDragOver: (columnId, index) => {
+      setDropColumnId(columnId);
+      setDropIndex(index);
+    },
+    onDrop: dropOnColumn,
+  };
+  const noteNode = note === null
+    ? null
+    : h('p', {
+      key: 'work-note', className: 'dl-assist-msg', 'data-tone': note.tone,
+      role: 'status', 'aria-live': 'polite',
+    }, note.text);
 
   const stageBar = h('div', { key: 'work-stage-bar', className: 'stage-bar' },
     /* 调度实现（`/state` 的 adapter）母版阶段条没有槽位，挂在 title 上不占版面。 */
     h('div', { className: 'stage-meta', title: adapter === '' ? undefined : '调度实现：' + adapter },
-      h('strong', { id: 'work-summary' }, loading || failed ? '工作' : '工作 · ' + rows.length + ' 个目标'),
-      h('span', null, '·'),
-      h('span', { id: 'work-running-count' }, '工单与执行未接入')),
+      h('strong', { id: 'work-summary' }, loading || failed ? '工作' : '工作 · ' + rows.length + ' 个目标')),
     h('div', { className: 'stage-actions' },
       h('button', {
+        type: 'button', className: 'btn btn--primary btn--compact', id: 'btn-work-new-goal',
+        disabled: creatingBusy || loading,
+        onClick: () => {
+          setDraftError(null);
+          setCreating(true);
+        },
+      }, icon('i-plus', 13), h('span', null, '新目标')),
+      h('button', {
         type: 'button', className: 'btn btn--ghost btn--compact', id: 'btn-work-refresh',
-        disabled: loading,
-        onClick: refresh,
-      }, icon('i-refresh', 13), h('span', null, loading ? '读取中…' : '刷新'))));
+        disabled: loading || busy === 'board',
+        onClick: refreshAll,
+      }, icon('i-refresh', 13), h('span', null, loading || busy === 'board' ? '读取中…' : '刷新'))));
 
-  /* 列表栈：目标 / 工单 / 执行·回执 三节。工单与「执行·回执」没有数据源，
-     只说明「从哪能看单张」，不摆空列表冒充「没有」。 */
-  const listStack = h('div', {
-    key: 'work-list-view', className: 'pane-stack', id: 'work-list-view', hidden: goal !== null,
+  /* 目标切换条：一个目标一枚胶囊（epic）。选中态与 `focus` 高亮是同一枚。 */
+  const goalTabs = rows.length === 0 ? null : h('div', {
+    key: 'work-boards', className: 'wk-boards', role: 'tablist', 'aria-label': '目标看板',
+  }, rows.map((item) => {
+    const status = goalStatusOf(item);
+    const active = item.id === selectedId;
+    return h('button', {
+      key: item.id, type: 'button', role: 'tab', className: 'wk-board-tab',
+      'data-dl': 'board-tab', 'data-focus': active ? 'true' : undefined,
+      'aria-selected': active ? 'true' : 'false', title: item.statement,
+      onClick: () => {
+        setOpenId(null);
+        setSelectedId(item.id);
+      },
+    },
+    h('span', { className: 'wk-tab-dot', 'data-tone': status.tone, 'aria-hidden': 'true' }),
+    h('span', { className: 'wk-tab-label' }, item.statement));
+  }));
+
+  let boardBody = null;
+  if (loading || failed) {
+    boardBody = paneBody(h, { view, onRetry: refreshAll });
+  } else if (rows.length === 0) {
+    boardBody = paneBody(h, {
+      view, empty: true, onRetry: refreshAll,
+      emptyText: '还没有目标。新建一个目标，它就会有一块自己的看板。',
+    });
+  } else if (selectedGoal === null) {
+    /* 刚创建/刚切目标、goal 列表还没回来的那一拍：摆骨架，不留白。 */
+    boardBody = renderBoardSkeleton(h, workView === 'cards');
+  } else {
+    boardBody = [
+      renderBoardHeader(h, selectedGoal, boardCtx),
+      boardError === null
+        ? null
+        : h('p', {
+          key: 'work-board-error', className: 'wk-error wk-error--board', role: 'alert',
+        }, '看板没保存成功（' + boardError.code + '）：' + boardError.message),
+      board.state === 'loading'
+        ? renderBoardSkeleton(h, workView === 'cards')
+        : board.state === 'failed'
+          ? paneBody(h, {
+            view: { state: 'failed', error: board.error },
+            onRetry: () => setBoardAttempt((value) => value + 1),
+          })
+          : renderBoardBody(h, boardCtx),
+    ];
+  }
+
+  const boardStack = h('div', {
+    key: 'work-board-view', className: 'pane-stack wk-stack', id: 'work-board-view', hidden: goal !== null,
   },
-  secGroup('目标', countOf(rows.length + ' 个'), 'goals-count',
-    paneBody(h, {
-      view,
-      empty: rows.length === 0,
-      emptyText: '还没有目标。你在主会话里说想做成什么事，她拆成目标后会列在这里。',
-      onRetry: refresh,
-      panelId: 'goals-list',
-      children: rows.map((item) => renderGoalRow(h, item, ctx)),
-    })),
-  secGroup('工单', '未接入', 'tickets-count',
-    h('div', { className: 'panel', id: 'tickets-list' },
-      h('div', { className: 'empty-state' },
-        '工单未接入：接口还没核清，所以这里不摆列表。现在只能从目标详情、安排、悄悄话的「追溯」里看到单张工单。'))),
-  secGroup('执行 · 回执', '未接入', undefined,
-    h('div', { className: 'panel', id: 'exec-list' },
-      h('div', { className: 'empty-state' },
-        '执行回执未接入：没有全局回执的数据源；单目标的最近一次运行在目标详情里。'))));
+  boardBody,
+  view.state === 'ready' && rows.length === 0
+    ? h('div', { key: 'work-empty-cta', className: 'wk-empty-cta' },
+      h('button', {
+        type: 'button', className: 'btn btn--primary',
+        onClick: () => {
+          setDraftError(null);
+          setCreating(true);
+        },
+      }, '＋ 新目标'))
+    : null);
 
-  /* 详情栈：与列表栈并列，靠 `hidden` 互斥（母版 F-1c），不做路由。 */
+  /* 详情栈：与看板栈并列，靠 `hidden` 互斥（母版 F-1c），不做路由。 */
   const detailStack = h('div', {
     key: 'work-detail-view', className: 'pane-stack', id: 'work-detail-view', hidden: goal === null,
-  },
-  goal === null
-    ? null
-    : [
-      note === null ? null : h('p', { key: 'work-note', className: 'dl-assist-msg', 'data-tone': note.tone }, note.text),
-      renderGoalDetailView(h, goal, ctx),
-    ]);
+  }, goal === null ? null : renderGoalDetailView(h, goal, detailCtx));
 
-  return [stageBar, h('div', { key: 'work-pane', className: 'pane', id: 'work-pane' }, listStack, detailStack)];
+  /* 新建目标浮层：挂在 pane 里而不是 stage 直下，避免给 `.stage` 多造一行。 */
+  const newGoalDialog = h(DailyDialog, {
+    id: 'dlg-new-goal',
+    title: '新建目标',
+    open: creating,
+    onClose: () => {
+      if (!creatingBusy) setCreating(false);
+    },
+    foot: [
+      h('button', {
+        key: 'cancel', type: 'button', className: 'btn btn--ghost btn--compact',
+        disabled: creatingBusy, onClick: () => setCreating(false),
+      }, '取消'),
+      h('button', {
+        key: 'create', type: 'button', className: 'btn btn--primary btn--compact wk-create',
+        disabled: creatingBusy || draft.statement.trim() === '' || draft.criteria.trim() === '',
+        onClick: createGoal,
+      }, creatingBusy ? '创建中…' : '创建目标'),
+    ],
+  }, creating ? renderNewGoalForm(h, {
+    draft, draftError, patchDraft: (patch) => setDraft((previous) => ({ ...previous, ...patch })),
+  }) : null);
+
+  return [
+    h('div', { key: 'work-head', className: 'wk-head-wrap' }, stageBar, goalTabs),
+    h('div', { key: 'work-pane', className: 'pane', id: 'work-pane' }, noteNode, boardStack, detailStack, newGoalDialog),
+  ];
 }
 
 /* ── 个人助手 · 悄悄话页：消息流 + 依据 + 接受/忽略 ───────────────────────────
@@ -7932,8 +9746,8 @@ function renderWhisperUnit(h, row, ctx) {
 /** 悄悄话页：`.stage-bar`（两种计数）+ `.pane#whisper-pane > .pane-stack`（三节）。
     滚动归 `.pane`（D5）；没有详情层，也不做钻取。 */
 function WhisperView(props) {
-  const { onOpenTrace = null, onPending = null } = props ?? {};
-  const { createElement: h, useState, useEffect } = useReact();
+  const { onOpenTrace = null } = props ?? {};
+  const { createElement: h, useState } = useReact();
   const { view, refresh } = useAssistPage(fetchWhisperState);
   const [expanded, setExpanded] = useState({});
   const [busy, setBusy] = useState('');
@@ -7976,10 +9790,6 @@ function WhisperView(props) {
 
   const rows = view.state === 'ready' && view.data !== null ? view.data.rows : [];
   const pending = pendingWhisperCount(rows);
-  /* 报数放 effect：渲染期 setState 在假 React 里会一直脏到轮数上限（Review Focus 4）。 */
-  useEffect(() => {
-    if (typeof onPending === 'function') onPending(pending);
-  }, [pending]);
 
   const loading = view.state === 'loading';
   const failed = view.state === 'failed';
@@ -8428,14 +10238,158 @@ function TracePanel(props) {
 
 /* ── 主体 ───────────────────────────────────────────────────────────────── */
 
-/* 四键与母版同名（`task` 不是 `tasks`）：`.tab[data-tab]` 与 `.stage[data-stage]`
-   必须同键，`aria-controls` / `aria-labelledby` 才指得回去。 */
+/* 「关于她」两栏的占位文案：没有数据源的地方只写指路，不编内容；
+   接上数据源时连同这些常量一起换掉。 */
+const ABOUT_WHISPER_TEXT = '悄悄话整页在 VIVY工具 › 个人助手。这一栏先占位，之后接「她注意到、想对你说」的消息流。';
+const ABOUT_DIARY_TEXT = '还没接数据。以后这里放她每天记下来的几行。';
+
+/* 四键与 stage 同键（`about` 不是 `her`）：`.tab[data-tab]` 与 `.stage[data-stage]`
+   必须同键，`aria-controls` / `aria-labelledby` 才指得回去。页签顺序就是信息架构：
+   台账（Today、工作）在前，生活紧随工作，关于她压轴。 */
 const TABS = [
   { id: 'today', label: 'Today' },
   { id: 'work', label: '工作' },
-  { id: 'task', label: '任务' },
-  { id: 'whisper', label: '悄悄话' },
+  { id: 'life', label: '生活' },
+  { id: 'about', label: '关于她' },
 ];
+
+/* ── 关于她 / 生活（2026-12-10）──────────────────────────────────────────── */
+
+/** 默认头像：一个笑脸，画在 24 格上、描边 1.6，与同一列的描边图标一个画法。
+    不引图片资产：Live2D 模型与立绘各有许可，界面上先放这个占位。 */
+function SmileyAvatar() {
+  const { createElement: h } = useReact();
+  return h('span', {
+    className: 'about-avatar',
+    role: 'img',
+    'aria-label': '默认头像：笑脸',
+  },
+  h('svg', {
+    viewBox: '0 0 24 24',
+    width: 44,
+    height: 44,
+    fill: 'none',
+    stroke: 'currentColor',
+    strokeWidth: 1.6,
+    strokeLinecap: 'round',
+    strokeLinejoin: 'round',
+    'aria-hidden': 'true',
+    focusable: 'false',
+  },
+  h('circle', { cx: 12, cy: 12, r: 9 }),
+  h('path', { d: 'M9 9.6v.1' }),
+  h('path', { d: 'M15 9.6v.1' }),
+  h('path', { d: 'M8.4 14.1c.9 1.2 2.1 1.8 3.6 1.8s2.7-.6 3.6-1.8' })));
+}
+
+/** 一栏的占位体：虚线框里一个「占位」标和一句真话。不是空态，也不是假数据。 */
+function aboutPlaceholder(h, text) {
+  return h('div', { className: 'panel about-card' },
+    h('span', { className: 'badge badge--plain about-tag' }, '占位'),
+    h('p', { className: 'about-note' }, text));
+}
+
+/* 三栏的键与标题：选择器、三块 `data-about` 与 `aria-controls` 共用这一张表。
+   顺序就是主人给的信息架构：悄悄话 → 任务 → 日记。 */
+const ABOUT_SECTIONS = [
+  { id: 'whisper', label: '悄悄话' },
+  { id: 'task', label: '任务' },
+  { id: 'diary', label: '日记' },
+];
+/* 默认开「任务」：三栏里只有它有真数据，打开就能用；另外两栏是占位。 */
+const ABOUT_DEFAULT = 'task';
+
+/** 「关于她」页：头像 + 名字 + 名字下面一排选择器，同一位置只开一栏。
+    三块常驻、非当前块 `hidden`（切栏不重建组件，任务不重跑读取）。
+    任务是真数据（`TasksView compact` 压成窄栏并自带表头与计数）；另外两栏没有数据源，先占位。 */
+function AboutView(props) {
+  const { createElement: h, useState, useEffect } = useReact();
+  const { focus = null, onOpenGoal = null, onOpenTrace = null, onAsk = null } = props ?? {};
+  const [section, setSection] = useState(ABOUT_DEFAULT);
+  /* 工作页点任务卡「详情」会带着 `focus.tab === 'task'` 跳进来；选择器要跟着落到「任务」，
+     否则跳到一栏看不见详情。只在换 focus 时跟一次，之后用户自己点栏不会被拉回去。 */
+  useEffect(() => {
+    if (focus !== null && focus !== undefined && focus.tab === 'task') setSection('task');
+  }, [focus]);
+
+  /* 一栏 = 一个 tabpanel。id 与选择器的 `aria-controls` 成对，`hidden` 是唯一显隐条件
+     （和页面级四页同一套做法：切栏不重建、不重新取数）。 */
+  const panel = (id, ...children) => h('section', {
+    key: id,
+    className: 'about-col',
+    id: 'about-col-' + id,
+    'data-about': id,
+    role: 'tabpanel',
+    'aria-labelledby': 'about-tab-' + id,
+    hidden: section !== id,
+  }, ...children);
+
+  const switcher = h('div', {
+    className: 'segmented about-switch',
+    role: 'tablist',
+    'aria-label': '关于她的分栏',
+  }, ABOUT_SECTIONS.map((item) => h('button', {
+    key: item.id,
+    type: 'button',
+    role: 'tab',
+    id: 'about-tab-' + item.id,
+    'data-about-tab': item.id,
+    'aria-controls': 'about-col-' + item.id,
+    'aria-selected': String(section === item.id),
+    onClick: () => setSection(item.id),
+  }, item.label)));
+
+  const hero = h('header', { className: 'about-hero' },
+    h(SmileyAvatar, null),
+    h('h2', { className: 'about-name' }, 'Diva'),
+    switcher);
+  /* 任务这栏的表头由 TasksView 自己画（带着真实计数），所以它不带 `.sec` 头。 */
+  const body = h('div', { className: 'about-body' },
+    panel('whisper', aboutPlaceholder(h, ABOUT_WHISPER_TEXT)),
+    panel('task', h(TasksView, { compact: true, focus, onOpenGoal, onOpenTrace, onAsk })),
+    panel('diary', aboutPlaceholder(h, ABOUT_DIARY_TEXT)));
+
+  return [
+    h('div', { key: 'about-stage-bar', className: 'stage-bar' },
+      h('div', { className: 'stage-meta' }, h('strong', null, '关于她'))),
+    h('div', { key: 'about-pane', className: 'pane', id: 'about-pane' },
+      h('div', { className: 'pane-stack about-stack' }, hero, body)),
+  ];
+}
+
+/** 「生活」页：持久化 + 待办两段，任务卡形状。2026-12-10 先做占位：每段摆虚线占位卡
+    （卡上是「占位」标 + 静态灰条），计数写真实的 0 条；不摆假任务标题，也没有目标切换器。 */
+function LifeView() {
+  const { createElement: h } = useReact();
+  const placeholderCard = (index) => h('li', {
+    key: 'life-skel-' + index,
+    className: 'life-card is-placeholder',
+    'data-dl': 'life-placeholder',
+  },
+  h('span', { className: 'badge badge--plain' }, '占位'),
+  h('span', { className: 'life-skel life-skel-title', 'aria-hidden': 'true' }),
+  h('span', { className: 'life-skel life-skel-note', 'aria-hidden': 'true' }));
+  const section = (id, title, cards) => h('div', {
+    key: id, className: 'sec-group', id: 'group-life-' + id,
+  },
+  h('div', { className: 'sec', 'data-dl': 'sec' },
+    h('h2', null, title),
+    h('span', { className: 'sec-count', 'data-dl': 'sec-count' }, '0 条')),
+  h('div', { className: 'panel' },
+    h('ul', { className: 'life-list' }, [0, 1].slice(0, cards).map(placeholderCard))));
+
+  return [
+    h('div', { key: 'life-stage-bar', className: 'stage-bar' },
+      h('div', { className: 'stage-meta' },
+        h('strong', null, '生活'),
+        h('span', null, '·'),
+        h('span', null, '0 条'))),
+    h('div', { key: 'life-pane', className: 'pane', id: 'life-pane' },
+      h('div', { className: 'pane-stack life-stack' },
+        section('persist', '持久化', 1),
+        section('todo', '待办', 2))),
+  ];
+}
 
 /* ── 今天的界面：问宿主要 worker 写的数据 ──────────────────────────────────
 
@@ -8640,12 +10594,8 @@ function DailyPage() {
      `focus` 是同页互跳的落点（工作 ↔ 任务）：切页签只改 state，不开路由、不开窗口；
      用户自己点页签时清掉，免得下次进来还停在旧的高亮上。 */
   const [focus, setFocus] = useState(null);
-  const openSchedule = (id) => { setFocus({ tab: 'task', id }); setTab('task'); };
+  const openSchedule = (id) => { setFocus({ tab: 'task', id }); setTab('about'); };
   const openGoal = (id) => { setFocus({ tab: 'work', id }); setTab('work'); };
-
-  /* 悄悄话的未决数由那一页自己报上来（它才知道读到了什么），页签只负责画徽标。
-     0 条时不画：一枚「0」不是信息，是噪音。 */
-  const [pendingWhispers, setPendingWhispers] = useState(0);
 
   /* 追溯是弹窗，不是第五个页签：三页里任一条记录点「追溯」就把弹窗压上来，
      关掉回到原来那一页（页面组件不卸载，选中状态不丢）。 */
@@ -8706,7 +10656,15 @@ function DailyPage() {
     if (kind === 'attention') { setFocus(null); setTab('today'); return; }
     if (kind === 'goal') { openGoal(key); return; }
     if (kind === 'task') { openSchedule(key); return; }
-    if (kind === 'whisper') { setFocus(null); setTab('whisper'); }
+    /* 悄悄话整页已经搬到「VIVY工具 › 个人助手」；关于她这一栏只做指路，不冒领数据页。 */
+    if (kind === 'whisper') { setFocus(null); setTab('about'); }
+  };
+
+  /* 点推荐 / 问 Diva 都只是「替你把话填进输入框」，发不发由人按。
+     窄栏下点完还停在台账就看不见输入框，所以顺手切回对话；宽栏两栏都在，看不出差别。 */
+  const ask = (text) => {
+    deliverUiPick(text);
+    if (pane === 'ledger') switchPane('chat');
   };
 
   /* 四个页面组件只在这里组装一次：四个 stage 全预置，切页签只改 `hidden`，
@@ -8722,11 +10680,13 @@ function DailyPage() {
       onBrief: () => scanNow('digest'),
       scanning,
       scanNote,
-      onAsk: (text) => deliverUiPick(text),
+      onAsk: ask,
     }),
-    work: h(WorkView, { focus, onOpenSchedule: openSchedule, onOpenTrace: openTrace, onAsk: (text) => deliverUiPick(text) }),
-    task: h(TasksView, { focus, onOpenGoal: openGoal, onOpenTrace: openTrace, onAsk: (text) => deliverUiPick(text) }),
-    whisper: h(WhisperView, { onOpenTrace: openTrace, onPending: setPendingWhispers }),
+    work: h(WorkView, { focus, onOpenSchedule: openSchedule, onOpenTrace: openTrace, onAsk: ask }),
+    /* 生活与关于她（2026-12-10）：生活两段先占位；关于她把任务整页压成窄栏，
+       悄悄话 / 日记先占位，数据与动作都不在这里新开一套。 */
+    life: h(LifeView, null),
+    about: h(AboutView, { focus, onOpenGoal: openGoal, onOpenTrace: openTrace, onAsk: ask }),
   };
 
   return h('div', { className: 'dl' },
@@ -8773,11 +10733,7 @@ function DailyPage() {
                 /* 窄宽度下点页签就该看见台账，不该点完还停在对话上。 */
                 if (pane === 'chat') switchPane('ledger');
               },
-            }, h('span', null, item.label),
-            /* 页签徽标：真实未决数，0 条时整枚不画（母版 H-3 第 9 条）。 */
-            item.id === 'whisper' && pendingWhispers > 0
-              ? h('span', { className: 'tab-cnt' }, String(pendingWhispers))
-              : null))),
+            }, h('span', null, item.label)))),
           /* 四页常驻：母版的 DOM 里四块都在，非当前页只是 hidden。
              切页签不重建组件，读取 effect 也不会重跑；`hidden` 是唯一的显隐条件
              （D6：浮层不再压页面，关掉弹窗不会看到一片空白）。 */
@@ -8883,6 +10839,19 @@ function apply(ctx) {
         uiDocument, uiThemeVars, uiPickText, deliverUiPick, setUiPickSink, validateSpec,
         renderSpec, splitDshUiFences, parseSpecFence, dayHeading, daySection, todaySpec,
         cardsOf, historyOf, TODAY_EMPTY_TEXT,
+        /* 月历翻月的纯函数：只给测试断言用，运行时不经过这里。 */
+        shiftMonth, shiftDateByMonths,
+        /* 任务卡与推荐：动作矩阵、规则人话、静态推荐清单、运行结果口径。 */
+        scheduleActionsOf, scheduleRuleTextOf, runNoteOf,
+        KIND_LABEL, LAST_RUN_LABEL, RECOMMENDATIONS,
+        /* 生活与关于她（2026-12-10）：组件与占位文案，测试直接断言形状与真话。 */
+        AboutView, LifeView, SmileyAvatar,
+        ABOUT_WHISPER_TEXT, ABOUT_DIARY_TEXT, ABOUT_SECTIONS, ABOUT_DEFAULT,
+        /* 工作看板：投影、纯函数与组件（测试直接渲染 WorkView）。 */
+        WorkView, boardOf, countBoardCards, makeCard, makeColumn,
+        addCardToBoard, updateCardInBoard, removeCardFromBoard, moveCardInBoard,
+        addColumnToBoard, updateColumnInBoard, removeColumnFromBoard,
+        cardsOrderOf, isFoldableColumn,
       },
     };
   },
