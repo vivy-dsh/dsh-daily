@@ -4,12 +4,14 @@
  * 看板的写入口原本只有网页（`POST /dsh-daily/api/boards`）。主人在聊天里说
  * 「把这条加到进行中」时，模型没有手可用；这个模块补的就是那一双手。
  *
- * 三条边界：
- * 1. **只走 `board.js` 的服务函数**，不自己拼路径、不自己写 JSON：看板规则（白名单、
+ * 四条边界：
+ * 1. **布局只走 `board.js` 的服务函数**，不自己拼路径、不自己写 JSON：看板规则（白名单、
  *    上限、原子写）只有一份，网页与工具不可能写出两种形状。
- * 2. **一次调用只改一格**：调用方描述改什么（加卡 / 移列 / 删分区），宿主在同一把文件
- *    锁里读-改-写（`mutateBoard`），不必先 GET 再 POST，也不会覆盖网页刚保存的版本。
- * 3. **只挂用户可见的顶层会话**：子代理 / 委派会话拿不到这个工具。看板是用户自己的
+ * 2. **卡片不写看板文件**（2026-12-11 起）：`card_*` 转发给 `assistantTodo`，看板文件只存列；
+ *    `applyBoardCommand` 只认 `column_*`，遇到 `card_*` 明确拒绝，不留「看着像写进去了」的分支。
+ * 3. **一次调用只改一格**：分区命令在同一把文件锁里读-改-写（`mutateBoard`），不必先 GET
+ *    再 POST，也不会覆盖网页刚保存的版本；卡片命令走待办服务自己的写队列与 CAS。
+ * 4. **只挂用户可见的顶层会话**：子代理 / 委派会话拿不到这个工具。看板是用户自己的
  *    规划层，不该被工人会话顺手改掉。
  *
  * 页面不会自己刷新：工具改完后要让用户刷新工作页（或切换目标）才看得到。
@@ -21,16 +23,21 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 
 import {
-  BOARD_ID, MAX_CARDS, MAX_CARD_NOTE, MAX_CARD_TITLE, MAX_COLUMNS, MAX_COLUMN_TITLE,
+  BOARD_ID, MAX_CARD_NOTE, MAX_CARD_TITLE, MAX_COLUMNS, MAX_COLUMN_TITLE,
   mutateBoard, readBoard,
 } from './board.js'
 
 /** 工具动作（冻结；新增动作要先改 `docs/daily-work-board.md`）。 */
 export const BOARD_ACTIONS = [
-  'list', 'read',
+  'list', 'read', 'goal_create',
   'card_add', 'card_update', 'card_move', 'card_remove',
   'column_add', 'column_rename', 'column_remove',
 ]
+
+/** `goal_create` 的上限：与目标引擎（契约 §5）同一套，早拒比服务端拒更好读。 */
+const MAX_GOAL_STATEMENT = 2000
+const MAX_CRITERIA = 20
+const MAX_CRITERION = 500
 
 function failure(code, message) {
   return { ok: false, code, message }
@@ -63,9 +70,133 @@ export function findColumn(columns, selector) {
   return columns.find((column) => column.id === key) ?? columns.find((column) => column.title === key)
 }
 
-/** 列里按 id 找卡片。 */
-function findCard(column, cardId) {
-  return column.cards.find((card) => card.id === cardId)
+/** 读个人助手的待办 / 持久化服务；没装就是没就绪，不炸工具。 */
+function resolveTodo(ctx) {
+  try {
+    return typeof ctx?.get === 'function' ? ctx.get('assistantTodo') : undefined
+  } catch {
+    return undefined
+  }
+}
+
+function resolvePersist(ctx) {
+  try {
+    return typeof ctx?.get === 'function' ? ctx.get('assistantPersist') : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * 条目归到哪一列：与页面 `client.js` 的 `columnOfCard` 是同一套规则（两边各一份，
+ * 改一处要同时改另一处）：给了 `column` 且这列还在就认它；没给按状态落默认列
+ * （done→已完成、doing→进行中、其余→待办）；持久化一律进 `persistent` 列。
+ * @returns {string|undefined} 列 id；没处落回 undefined。
+ */
+function columnIdOfItem(item, columns) {
+  if (item.column !== undefined) {
+    const named = columns.find((column) => column.id === item.column)
+    if (named !== undefined && named.kind !== 'persistent') return named.id
+  }
+  if (item.kind === 'persist') return columns.find((column) => column.kind === 'persistent')?.id
+  const kind = item.status === 'done' ? 'done' : item.status === 'doing' ? 'doing' : 'todo'
+  return columns.find((column) => column.kind === kind)?.id
+}
+
+/**
+ * 一块看板的条目：`persistent` 列读持久化，其余列读待办（按 `column` 归位）。
+ *
+ * 统一投影成 `{id, title, note, kind, status, column?}`——页面与旧调用方只认这一种形状，
+ * 不必知道背后是两份库。`column` 为空表示还没归位（页面按 kind 落到默认列）。
+ * @param {object|undefined} todo `assistantTodo`。
+ * @param {object|undefined} persist `assistantPersist`。
+ * @param {string} goalId `goal_…`。
+ * @returns {Promise<{ok:true, items:object[]}|{ok:false, code:string, message:string}>}
+ */
+export async function readBoardItems(todo, persist, goalId) {
+  const items = []
+  if (todo !== undefined && todo !== null && typeof todo.list === 'function') {
+    const listed = await todo.list({ domain: 'work', goalId })
+    if (listed?.ok !== true) return listed ?? failure('dependency_missing', '待办服务没有给结果')
+    for (const record of listed.items) {
+      items.push({
+        id: record.id,
+        title: record.title,
+        note: typeof record.note === 'string' ? record.note : '',
+        kind: 'todo',
+        status: record.status,
+        ...(record.column === undefined ? {} : { column: record.column }),
+      })
+    }
+  }
+  if (persist !== undefined && persist !== null && typeof persist.list === 'function') {
+    const listed = await persist.list({ domain: 'work', goalId })
+    if (listed?.ok !== true) return listed ?? failure('dependency_missing', '持久化服务没有给结果')
+    for (const record of listed.items) {
+      items.push({ id: record.id, title: record.title, note: '', kind: 'persist', status: record.status })
+    }
+  }
+  return success({ items })
+}
+
+/**
+ * 卡片动作：转发到待办库，不再写看板文件。
+ *
+ * 这一层只做「列解析 + 校验 + 映射」；并发、版本与落盘都在 `assistantTodo` 里。
+ * 新卡默认 `lane: 'agent'`——看板上的一张卡不等于一条要主人办的事；要进 Today 得显式给 attention。
+ * @param {object[]} columns 已读的列（用来把分区标题解析成 id）。
+ * @param {{todo: object, goalId: string, args: object}} options
+ * @returns {Promise<object>} 冻结服务结果；成功时带 `focus`。
+ */
+export async function applyCardCommand(columns, { todo, goalId, args }) {
+  if (todo === undefined || todo === null || typeof todo.upsert !== 'function') {
+    return failure('dependency_missing', '待办服务未就绪：看板只存列，卡片活在待办库里')
+  }
+  const action = args?.action
+  const cardId = typeof args?.cardId === 'string' ? args.cardId.trim() : ''
+  const column = findColumn(columns, args?.column)
+  try {
+    switch (action) {
+      case 'card_add': {
+        if (column === undefined) throw new BoardCommandError('card_add 要指定已有的分区（id 或标题）')
+        const title = text(args?.title, '卡片标题', MAX_CARD_TITLE, { required: true })
+        const note = text(args?.note, '卡片备注', MAX_CARD_NOTE) ?? ''
+        const result = await todo.upsert({
+          domain: 'work', goalId, title, note, column: column.id, lane: 'agent', source: { kind: 'agent' },
+        })
+        return result?.ok === true
+          ? { ...result, focus: { columnId: column.id, cardId: result.item?.id } }
+          : result
+      }
+      case 'card_update': {
+        if (cardId === '') throw new BoardCommandError('card_update 要指定 cardId')
+        if (args?.title === undefined && args?.note === undefined) {
+          throw new BoardCommandError('card_update 至少要给新的 title 或 note')
+        }
+        const patch = { id: cardId }
+        const title = text(args?.title, '卡片标题', MAX_CARD_TITLE)
+        const note = text(args?.note, '卡片备注', MAX_CARD_NOTE)
+        if (title !== undefined) patch.title = title
+        if (note !== undefined) patch.note = note
+        return todo.upsert(patch)
+      }
+      case 'card_move': {
+        if (cardId === '') throw new BoardCommandError('card_move 要指定 cardId')
+        if (column === undefined) throw new BoardCommandError('card_move 要指定目标分区（id 或标题）')
+        const result = await todo.move({ id: cardId, column: column.id })
+        return result?.ok === true ? { ...result, focus: { columnId: column.id, cardId } } : result
+      }
+      case 'card_remove': {
+        if (cardId === '') throw new BoardCommandError('card_remove 要指定 cardId')
+        return todo.remove({ id: cardId })
+      }
+      default:
+        return failure('invalid_input', `不认识的卡片动作：${String(action)}`)
+    }
+  } catch (error) {
+    if (error instanceof BoardCommandError) return failure('invalid_input', error.message)
+    throw error
+  }
 }
 
 /** 1 起的位置；越界按最近的端点算，不给「位置 0」造出 `splice(-1)` 这种车祸。 */
@@ -76,68 +207,25 @@ function at(position, length) {
 }
 
 /**
- * 把一条命令打进列数组（就地改，返回值只带焦点）。
+ * 把一条**布局**命令打进列数组（就地改，返回值只带焦点）。
+ *
+ * 2026-12-11 起卡片不在这里：`card_*` 由 {@link applyCardCommand} 转发给助手待办库，
+ * 看板文件只存列。这里只认 `column_*`；遇到 `card_*` 明确拒绝，不让人以为写进去了。
  *
  * 纯函数：不碰磁盘、不看环境，测试与工具调用走同一条路。
  * @param {object[]} columns 列数组（调用方给的是深拷贝）。
- * @param {object} command `{action, column, cardId, title, note, position}`。
+ * @param {object} command `{action, column, title, position}`。
  * @returns {{ok: true, columns: object[], focus?: object}|{ok: false, code: string, message: string}}
  */
 export function applyBoardCommand(columns, command) {
   try {
     const action = command?.action
-    const cardId = typeof command?.cardId === 'string' ? command.cardId.trim() : ''
     const column = findColumn(columns, command?.column)
+    if (typeof action === 'string' && action.startsWith('card_')) {
+      throw new BoardCommandError('卡片动作走待办库（applyCardCommand），不写看板文件')
+    }
 
     switch (action) {
-      case 'card_add': {
-        if (column === undefined) throw new BoardCommandError('card_add 要指定已有的分区（id 或标题）')
-        if (column.cards.length >= MAX_CARDS) throw new BoardCommandError(`一块看板最多 ${MAX_CARDS} 张卡片`)
-        const title = text(command?.title, '卡片标题', MAX_CARD_TITLE, { required: true })
-        const note = text(command?.note, '卡片备注', MAX_CARD_NOTE) ?? ''
-        const card = { id: `card_${randomUUID()}`, title, note }
-        column.cards.splice(at(command?.position, column.cards.length), 0, card)
-        return success({ columns, focus: { columnId: column.id, cardId: card.id } })
-      }
-
-      case 'card_update': {
-        if (cardId === '') throw new BoardCommandError('card_update 要指定 cardId')
-        if (command?.title === undefined && command?.note === undefined) {
-          throw new BoardCommandError('card_update 至少要给新的 title 或 note')
-        }
-        const holder = columns.find((candidate) => findCard(candidate, cardId) !== undefined)
-        if (holder === undefined) throw new BoardCommandError(`没有这张卡片：${cardId}`)
-        const card = findCard(holder, cardId)
-        const title = text(command?.title, '卡片标题', MAX_CARD_TITLE)
-        if (title !== undefined) card.title = title
-        const note = text(command?.note, '卡片备注', MAX_CARD_NOTE)
-        if (note !== undefined) card.note = note
-        return success({ columns, focus: { columnId: holder.id, cardId } })
-      }
-
-      case 'card_move': {
-        if (cardId === '') throw new BoardCommandError('card_move 要指定 cardId')
-        if (column === undefined) throw new BoardCommandError('card_move 要指定目标分区（id 或标题）')
-        const source = columns.find((candidate) => findCard(candidate, cardId) !== undefined)
-        if (source === undefined) throw new BoardCommandError(`没有这张卡片：${cardId}`)
-        if (source !== column && column.cards.length >= MAX_CARDS) {
-          throw new BoardCommandError(`一块看板最多 ${MAX_CARDS} 张卡片`)
-        }
-        const index = source.cards.findIndex((card) => card.id === cardId)
-        const [card] = source.cards.splice(index, 1)
-        column.cards.splice(at(command?.position, column.cards.length), 0, card)
-        return success({ columns, focus: { columnId: column.id, cardId } })
-      }
-
-      case 'card_remove': {
-        if (cardId === '') throw new BoardCommandError('card_remove 要指定 cardId')
-        const holder = columns.find((candidate) => findCard(candidate, cardId) !== undefined)
-        if (holder === undefined) throw new BoardCommandError(`没有这张卡片：${cardId}`)
-        const index = holder.cards.findIndex((card) => card.id === cardId)
-        const [card] = holder.cards.splice(index, 1)
-        return success({ columns, focus: { columnId: holder.id, cardId: card.id } })
-      }
-
       case 'column_add': {
         if (columns.length >= MAX_COLUMNS) throw new BoardCommandError(`一块看板最多 ${MAX_COLUMNS} 个分区`)
         const title = text(command?.title, '分区标题', MAX_COLUMN_TITLE, { required: true })
@@ -209,10 +297,14 @@ export async function listGoals(root) {
 }
 
 /**
- * 目标列表 + 每块看板的概况（列、每列张数、版本）。
+ * 目标列表 + 每块看板的概况（列、每列条目数、版本）。
+ *
+ * 条目数从待办 / 持久化库现算（2026-12-11 起卡不住在看板文件里）；服务没就绪就只给列。
  * @param {string} root `$DSH_HOME`。
+ * @param {object|undefined} todo `assistantTodo`。
+ * @param {object|undefined} persist `assistantPersist`。
  */
-export async function listBoards(root) {
+export async function listBoards(root, todo, persist) {
   const listed = await listGoals(root)
   if (listed.ok !== true) return listed
   const goals = []
@@ -222,14 +314,20 @@ export async function listBoards(root) {
       goals.push({ ...goal, error: read.message })
       continue
     }
+    const items = await readBoardItems(todo, persist, goal.id)
+    const rows = items.ok === true ? items.items : []
     goals.push({
       ...goal,
       persisted: read.persisted,
       version: read.board.version,
       columns: read.board.columns.map((column) => ({
-        id: column.id, title: column.title, kind: column.kind, cards: column.cards.length,
+        id: column.id,
+        title: column.title,
+        kind: column.kind,
+        cards: rows.filter((row) => columnIdOfItem(row, read.board.columns) === column.id).length,
       })),
-      cards: read.board.columns.reduce((total, column) => total + column.cards.length, 0),
+      cards: rows.length,
+      ...(items.ok === true ? {} : { itemsError: items.message }),
     })
   }
   return success({ goals })
@@ -250,23 +348,81 @@ export function isManageableAgent(agent) {
   return true
 }
 
+/** 读个人助手目标服务；服务没装（最小假件 / 别的 harness）就是没就绪，不炸工具。 */
+function resolveWork(ctx) {
+  try {
+    return typeof ctx?.get === 'function' ? ctx.get('assistantWork') : undefined
+  } catch {
+    return undefined /* ctx.get 在服务不存在时可能抛，按「没就绪」处理。 */
+  }
+}
+
+/**
+ * 新建目标：走 `assistantWork.upsert`，不自己碰 `goals.json`。
+ *
+ * 目标 ID 由目标引擎生成；返回 `goalId` 后，调用方再用 `card_add` 往它的看板里放卡。
+ * @param {object|undefined} work `assistantWork` 服务。
+ * @param {object} args 工具参数（`statement` / `successCriteria`）。
+ * @returns {Promise<object>} `{ok:true, goalId, goal}` 或冻结错误。
+ */
+export async function createGoal(work, args) {
+  if (work === undefined || work === null || typeof work.upsert !== 'function') {
+    return failure('dependency_missing', '个人助手目标服务未就绪，建不了目标')
+  }
+  let statement
+  let criteria
+  try {
+    statement = text(args?.statement, '目标原话', MAX_GOAL_STATEMENT, { required: true })
+    const raw = args?.successCriteria
+    if (!Array.isArray(raw) || raw.length === 0) throw new BoardCommandError('目标至少要一条成功条件')
+    if (raw.length > MAX_CRITERIA) throw new BoardCommandError(`成功条件最多 ${MAX_CRITERIA} 条`)
+    criteria = raw.map((item, index) => text(item, `第 ${index + 1} 条成功条件`, MAX_CRITERION, { required: true }))
+  } catch (error) {
+    if (error instanceof BoardCommandError) return failure('invalid_input', error.message)
+    throw error
+  }
+  let result
+  try {
+    result = await work.upsert({ statement, successCriteria: criteria })
+  } catch (error) {
+    return failure('dependency_missing', `建目标失败：${error?.message ?? String(error)}`)
+  }
+  if (result?.ok !== true) return result ?? failure('dependency_missing', '建目标失败：服务没有给结果')
+  const item = result.item ?? {}
+  return success({
+    goalId: item.id,
+    goal: {
+      id: item.id,
+      statement: typeof item.statement === 'string' ? item.statement : statement,
+      status: typeof item.status === 'string' ? item.status : 'active',
+      successCriteria: Array.isArray(item.successCriteria) ? item.successCriteria : criteria,
+    },
+  })
+}
+
 /** 工具定义（`allowed` 是已绑定的 agent 表，与 `work/tool.js` 同一写法）。 */
-function boardTool(root, allowed) {
+function boardTool(root, allowed, ctx) {
   return {
     name: 'daily_board',
-    description: '管理「日常 → 工作」页的工作看板：每个目标一块看板，默认四列「待办 / 进行中 / 持久化 / 已完成」。list 列出目标与各看板概况（拿 goalId 用它）；read 读一块看板，含分区与卡片 id；card_add / card_update / card_move / card_remove 增改移删卡片；column_add / column_rename / column_remove 增改删分区。column 可以写分区 id 或分区标题（如「进行中」）。改完要让用户刷新工作页才看得到。',
+    description: '管理「日常 → 工作」页的工作看板。看板只存布局（分区与顺序），卡片活在个人助手的待办库里（2026-12-11 起）：list 列出目标与各看板概况；read 读一块看板（列 + 条目）；goal_create 新建目标（原话 + 成功条件，返回 goalId，不需要 goalId）；card_add / card_update / card_move / card_remove 增改移删卡片（写待办库，新卡默认 agent 档——不打扰主人，要进「需要注意」得另用 assistant_todo 给 attention）；column_add / column_rename / column_remove 增改删分区。column 可以写分区 id 或分区标题（如「进行中」）。删分区前会先查待办库：列里还有内容就拒绝。改完要让用户刷新工作页才看得到。',
     parameters: {
       type: 'object',
       additionalProperties: false,
       required: ['action'],
       properties: {
         action: { type: 'string', enum: BOARD_ACTIONS, description: '要做的动作。' },
-        goalId: { type: 'string', maxLength: 64, description: '目标 ID（goal_…）；list 之外的动作都要它。' },
+        goalId: { type: 'string', maxLength: 64, description: '目标 ID（goal_…）；list / goal_create 之外的动作都要它。' },
         column: { type: 'string', maxLength: 64, description: '分区 id（col_…）或分区标题。' },
         cardId: { type: 'string', maxLength: 64, description: '卡片 id（card_…）；card_update / card_move / card_remove 必填。' },
         title: { type: 'string', maxLength: 200, description: '卡片或分区的标题。' },
         note: { type: 'string', maxLength: 1000, description: '卡片备注；card_add / card_update 可选。' },
         position: { type: 'integer', minimum: 1, description: '插到第几个（从 1 开始）；省略就追加到末尾。' },
+        statement: { type: 'string', maxLength: 2000, description: 'goal_create：目标原话，原样保存。' },
+        successCriteria: {
+          type: 'array', minItems: 1, maxItems: MAX_CRITERIA,
+          items: { type: 'string', maxLength: MAX_CRITERION },
+          description: 'goal_create：成功条件，至少一条。',
+        },
       },
     },
     output: {
@@ -275,17 +431,39 @@ function boardTool(root, allowed) {
     },
     async execute(args, context) {
       if (!allowed.has(context?.agent)) throw new Error('仅用户可见的会话可管理看板')
+      const action = args?.action
+      if (action === 'goal_create') return await createGoal(resolveWork(ctx), args)
       const value = rootOf(root)
       if (value === null) return failure('dependency_missing', 'DSH_HOME 未设置，看板没有落点')
-      const action = args?.action
-      if (action === 'list') return await listBoards(value)
+      if (action === 'list') return await listBoards(value, resolveTodo(ctx), resolvePersist(ctx))
       const goalId = typeof args?.goalId === 'string' ? args.goalId.trim() : ''
       if (!BOARD_ID.test(goalId)) return failure('invalid_input', 'goalId 必须写成 goal_…（先 list 拿）')
       if (action === 'read') {
         const read = await readBoard(value, goalId)
-        return read.ok === true
-          ? success({ goalId, persisted: read.persisted, board: read.board })
-          : read
+        if (read.ok !== true) return read
+        const items = await readBoardItems(resolveTodo(ctx), resolvePersist(ctx), goalId)
+        if (items.ok !== true) return items
+        return success({ goalId, persisted: read.persisted, board: read.board, items: items.items })
+      }
+      /* 卡片动作改走待办库（2026-12-11）：看板文件只剩列，不再往 cards 里写。 */
+      if (typeof action === 'string' && action.startsWith('card_')) {
+        const read = await readBoard(value, goalId)
+        if (read.ok !== true) return read
+        return await applyCardCommand(read.board.columns, { todo: resolveTodo(ctx), goalId, args })
+      }
+      /* 删分区：看板文件里的 cards 永远是空的，真正要先搬走的是待办库里的条目——
+         不挡住就会让人以为「删了列，里面那几条也没了」。 */
+      if (action === 'column_remove') {
+        const read = await readBoard(value, goalId)
+        if (read.ok !== true) return read
+        const column = findColumn(read.board.columns, args?.column)
+        if (column === undefined) return failure('invalid_input', 'column_remove 要指定分区（id 或标题）')
+        const items = await readBoardItems(resolveTodo(ctx), resolvePersist(ctx), goalId)
+        if (items.ok !== true) return items
+        const inside = items.items.filter((row) => columnIdOfItem(row, read.board.columns) === column.id)
+        if (inside.length > 0) {
+          return failure('invalid_input', `分区里还有 ${inside.length} 条内容（待办或持久化），先挪走或收起再删`)
+        }
       }
       return await mutateBoard(value, goalId, (columns) => applyBoardCommand(columns, args))
     },
@@ -309,7 +487,7 @@ export function bindBoardTool({ ctx, agents, root }) {
     if (allowed.has(agent) || !isManageableAgent(agent)) return
     // 最小假件/别的 harness 可能没有工具注册面：跳过绑定，不炸整个装配。
     if (typeof agent?.ctx?.tools?.register !== 'function') return
-    const dispose = agent.ctx.tools.register(boardTool(root, allowed))
+    const dispose = agent.ctx.tools.register(boardTool(root, allowed, ctx))
     allowed.set(agent, dispose)
   }
   const release = ({ agent }) => {

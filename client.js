@@ -2318,8 +2318,8 @@ const SKIN_CSS = `
 .dl .about-reco[open] > summary::after{ content: '▴'; }
 .dl .about-reco .reco-grid{ grid-template-columns: minmax(0, 1fr); padding: var(--space-2); }
 .dl .about-reco .source-strip-meta{ padding: 0 var(--space-3) var(--space-3); }
-/* 生活：两段任务卡排列，先摆占位卡（虚线框 + 「占位」标 + 静态灰条，
-   不做闪烁动画——这里不是加载中，是还没有数据）。 */
+/* 生活（DV-LIFE-002）：想法列表 → 想法详情（持久化 / 待办两段）。真实的卡用实线，
+   想法卡整块可点；持久化与待办条目只读，动作在行上的键里。 */
 .dl .life-stack{ gap: var(--space-8); }
 .dl .life-stack .sec h2{ font-size: 20px; }
 .dl .life-list{ list-style: none; margin: 0; padding: var(--space-3); display: grid; gap: var(--space-2); }
@@ -2328,10 +2328,17 @@ const SKIN_CSS = `
   justify-items: start;
   gap: 6px;
   padding: var(--space-3) var(--space-4);
-  border: 1px dashed var(--dl-rule-strong);
+  border: 1px solid var(--dl-rule-strong);
   border-radius: var(--radius-sm);
 }
-.dl .life-card.is-placeholder{ pointer-events: none; }
+.dl .life-card[data-dl="life-idea"]{ cursor: pointer; width: 100%; }
+.dl .life-card[data-dl="life-idea"]:hover{ border-color: var(--dl-ink-3); }
+.dl .life-card.is-placeholder{ border-style: dashed; pointer-events: none; }
+.dl .life-row{ display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); width: 100%; }
+.dl .life-title{ font-size: 15px; font-weight: 600; color: var(--dl-ink); }
+.dl .life-note{ margin: 0; font-size: 13px; line-height: 1.6; color: var(--dl-ink-3); }
+.dl .life-meta{ display: flex; flex-wrap: wrap; gap: var(--space-3); font-size: 12px; color: var(--dl-ink-3); }
+.dl .life-detail-head{ display: flex; align-items: center; gap: var(--space-3); }
 .dl .life-skel{ display: block; height: 10px; border-radius: 999px; background: var(--dl-paper-3); }
 .dl .life-skel-title{ width: 42%; height: 12px; }
 .dl .life-skel-note{ width: 68%; }
@@ -5087,7 +5094,7 @@ function ChatPane(props) {
    （契约 §6/§8）：读 `/dsh-assistant/api/whispers`，每条带依据、可以接受或忽略。
    页面只做「把宿主已经判定过的事说清楚」，不自己生成建议、不编来源。 */
 
-function TodayView({ today, date, onDate, onOpenCalendar, onRefresh, onScan, onBrief, scanning, scanNote, onAsk }) {
+function TodayView({ today, todos, onSettleTodo, date, onDate, onOpenCalendar, onRefresh, onScan, onBrief, scanning, scanNote, onAsk }) {
   /* 母版 Today：一条 stage-bar（日期 + 动作）+ 一个 .pane（滚动归它）。
      五组是常量，真数据只进各自 .panel；失败与「今天没内容」必须长得不一样。 */
   const { createElement: h, useState } = useReact();
@@ -5100,6 +5107,17 @@ function TodayView({ today, date, onDate, onOpenCalendar, onRefresh, onScan, onB
     : today.data;
   const brief = data.brief === undefined ? null : data.brief;
   const split = attentionSplit(brief, now);
+  /* 总体待办（DV-LIFE-001）：只有今天才画——历史日期是回溯，不拿今天的待办冒充那天的。
+     读不到要单独说实话，不能和「今天没有需要注意的事」混成一句。 */
+  const todoView = todos === undefined || todos === null
+    ? { state: 'ready', data: [], error: null }
+    : todos;
+  const todoRows = isToday && Array.isArray(todoView.data)
+    ? todoView.data
+      .filter((item) => item.status === 'open' || item.status === 'doing')
+      .map((item) => renderTodoRow(item, onSettleTodo))
+    : [];
+  const todoFailed = todoView.state === 'failed';
   const readonly = !isToday;
   const blocked = readonly ? '非今日只读：先回到今天' : '';
   const [histOpen, setHistOpen] = useState(false);
@@ -5111,11 +5129,12 @@ function TodayView({ today, date, onDate, onOpenCalendar, onRefresh, onScan, onB
   const headAt = brief !== null && brief.ranAt ? '上次梳理 ' + clockLabel(brief.ranAt).slice(-5) : '还没梳理过';
   const attentionTotal = split.stay.length + split.soon.length;
   const highCount = split.stay.filter((item) => item.severity === 'high').length;
+  const needTotal = split.stay.length + todoRows.length;
   const needCount = brief === null
-    ? '还没梳理过'
-    : split.stay.length === 0
+    ? (todoRows.length === 0 ? '还没梳理过' : todoRows.length + ' 条要办')
+    : needTotal === 0
       ? '0 条'
-      : split.stay.length + ' 条 · ' + highCount + ' 要人 · ' + (split.stay.length - highCount) + ' 留意';
+      : needTotal + ' 条 · ' + highCount + ' 要人 · ' + (needTotal - highCount) + ' 留意';
   const nextCount = brief === null ? '还没梳理过' : split.soon.length + ' 条';
   const cardsCount = Array.isArray(data.cards) ? data.cards.length : 0;
   const briefTotal = cardsCount + (brief === null ? 0 : brief.digest.length);
@@ -5198,15 +5217,23 @@ function TodayView({ today, date, onDate, onOpenCalendar, onRefresh, onScan, onB
     ? h('p', { className: 'row-why' }, '有 ' + brief.warnings.length + ' 个源没读到：'
       + brief.warnings.map((warning) => warning.source + '（' + warning.reason + '）').join('；'))
     : null;
-  /* 按 attentionSplit().stay 的原序混排：要人用 .row--lead，其余压成 .crow，不按 severity
-     重排；已逾期的留在这一组（48h 只收未来 48 小时内到期的）。 */
-  const needRows = split.stay.map((item) => (item.severity === 'high' ? renderNeedRow(item) : renderSoonRow(item, false)));
+  /* 待办排前面（有明确动作），派生注意项按 attentionSplit().stay 的原序跟在后面，不按
+     severity 重排；已逾期的留在这一组（48h 只收未来 48 小时内到期的）。 */
+  const needRows = [
+    ...todoRows,
+    ...split.stay.map((item) => (item.severity === 'high' ? renderNeedRow(item) : renderSoonRow(item, false))),
+  ];
+  const todoFailLine = todoFailed
+    ? h('p', { className: 'row-why' }, '待办没读到：' + (todoView.error || '宿主没响应')
+      + '——注意项来自本地待办库，读不到就不显示，不是没有。')
+    : null;
   const needBody = needRows.length === 0
-    ? (failLine !== null ? null : empty('今天没有需要注意的事。'))
+    ? (failLine !== null || todoFailed ? null : empty('今天没有需要注意的事。'))
     : needRows;
-  const needContent = loaded(brief === null
+  const nothingYet = brief === null && needRows.length === 0 && !todoFailed;
+  const needContent = loaded(nothingYet
     ? empty('今天还没有梳理过。点上面的「梳理一次」，不用等定时。')
-    : [failLine, needBody, warnLine]);
+    : [failLine, todoFailLine, needBody, warnLine]);
   /* 48 小时：窗口与宿主 sources.js 的 48 小时一致，按到期升序。 */
   const soonLimit = new Date(now.getTime() + 48 * 60 * 60 * 1000);
   const soonRows = split.soon
@@ -5305,6 +5332,52 @@ function SecGroup({ id, title, countText, headingId, children }) {
           },
         }, icon('i-chev', 14)))),
     h('div', { className: 'panel', id: panelId, hidden: folded ? true : undefined }, children));
+}
+
+/**
+ * 一条待办（DV-LIFE-001）：注意档用母版 `.row--lead`，审批档多一枚「同意」。
+ * 点掉只改状态、不删记录：Today 移除的是「要你办」这层，档案仍在待办库里。
+ */
+function renderTodoRow(item, onSettle) {
+  const h = createEl;
+  const approval = item.lane === 'approval';
+  const due = typeof item.dueAt === 'string' ? item.dueAt : '';
+  const stamp = due === '' ? '' : '到期 ' + due.slice(5, 16).replace('T', ' ');
+  const settle = (action) => {
+    if (typeof onSettle === 'function') void onSettle(item.id, action);
+  };
+  const end = [];
+  if (stamp !== '') end.push(h('span', { className: 'row-due' }, '到期', h('strong', null, due.slice(5, 16).replace('T', ' '))));
+  end.push(h('div', { className: 'row-end-btns' },
+    approval
+      ? h('button', {
+        type: 'button', className: 'btn btn--primary btn--compact', 'data-dl': 'todo-approve',
+        onClick: () => settle('complete'),
+      }, '同意')
+      : h('button', {
+        type: 'button', className: 'btn btn--secondary btn--compact', 'data-dl': 'todo-done',
+        onClick: () => settle('complete'),
+      }, '知道了'),
+    approval
+      ? h('button', {
+        type: 'button', className: 'btn btn--ghost btn--compact', 'data-dl': 'todo-dismiss',
+        onClick: () => settle('dismiss'),
+      }, '不用')
+      : null));
+  return h('div', { className: 'row row--lead', 'data-dl': 'row', 'data-todo': item.id },
+    h('span', { className: 'ico-tile' }, icon(approval ? 'i-check' : item.priority === 'high' ? 'i-warn' : 'i-list', 16)),
+    h('div', { className: 'row-main' },
+      h('div', { className: 'row-top' },
+        h('span', { className: 'badge ' + (approval || item.priority === 'high' ? 'badge--danger' : '') },
+          approval ? '待批' : item.priority === 'high' ? '要人' : '待办'),
+        h('h3', { className: 'row-title' }, item.title)),
+      item.note ? h('p', { className: 'row-why' }, item.note) : null,
+      h('div', { className: 'row-meta' },
+        h('span', null, item.domain === 'life' ? '生活' : '工作'),
+        item.source !== undefined && item.source !== null && item.source.kind === 'persist'
+          ? h('span', null, '持久化带来')
+          : null)),
+    h('div', { className: 'row-end' }, end));
 }
 
 /** 一条「要人」的注意项：母版 `.row--lead` 五段式（图标 / 徽章+标题 / 原因 / 元信息 / 到期+按钮）。 */
@@ -7934,7 +8007,8 @@ async function runGoalAction(goal, action, payload) {
   return reply.ok === true ? { ok: true } : { ok: false, code: reply.code, message: reply.message };
 }
 
-/** 读 `/state`：schedules 必须有（互跳要反查），goals 缺失按空。 */
+/** 读 `/state`：schedules 必须有（互跳要反查），goals 缺失按空；
+    `todos` / `persists` 是工作看板的卡片来源，缺了按失败算——不摆一块「空看板」骗人。 */
 async function fetchWorkState() {
   const reply = await assistCall('/state');
   if (reply.ok !== true) return { state: 'failed', data: null, error: { code: reply.code, message: reply.message } };
@@ -7946,18 +8020,29 @@ async function fetchWorkState() {
   if (goals === null) {
     return { state: 'failed', data: null, error: { code: 'bad_response', message: '宿主返回的 goals 不是数组。' } };
   }
+  const todos = workTodoRowsOf(reply.body.todos);
+  const persists = workPersistRowsOf(reply.body.persists);
+  if (todos === null || persists === null) {
+    return { state: 'failed', data: null, error: { code: 'bad_response', message: '宿主返回的 state 里没有 todos / persists 数组。' } };
+  }
   return {
     state: 'ready',
-    data: { adapter: typeof reply.body.adapter === 'string' ? reply.body.adapter : '', goals, schedules },
+    data: {
+      adapter: typeof reply.body.adapter === 'string' ? reply.body.adapter : '',
+      goals, schedules, todos, persists,
+    },
     error: null,
   };
 }
 
-/* ── 工作看板（工作页的规划层）：纯函数 + /dsh-daily/api/boards ─────────────
+/* ── 工作看板（工作页的规划层）：布局走 /dsh-daily/api/boards，卡片走助手库 ──
 
    一个目标一块看板；四列默认「待办 / 进行中 / 持久化 / 已完成」，可加自定义分区。
-   卡片只有标题与可选备注。所有修改都先算出新的 `columns`，再整板 POST（CAS）；
-   宿主校验与落盘在 `board.js`。这里只认白名单投影：形状不对按失败算，不按空算。 */
+   2026-12-11 起两件事分开：
+   - **布局只有列**（列与顺序），整板 POST（CAS）落盘在 `board.js`；
+   - **卡片活在个人助手的待办 / 持久化库里**，页面从 `/state` 读来自己投影到列上。
+   所以「加卡 / 改卡 / 挪列 / 删卡」都打 `/dsh-assistant/api/todos`（持久化打 `/persists`），
+   再也不写看板文件的 `cards`。这里只认白名单投影：形状不对按失败算，不按空算。 */
 
 const BOARDS_API = '/boards';
 const BOARD_MAX_COLUMNS = 12;
@@ -8015,6 +8100,125 @@ function boardOf(body) {
     updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : '',
     persisted: body.persisted === true || body.created === true,
   };
+}
+
+/* ── 卡片投影：布局 + 两份库 → 看板 ──────────────────────────────────────────
+
+   归列规则与宿主 `board-tool.js` 的 `readBoardItems`/`listBoards` 是同一套（两边各有一份，
+   改一处要同时改另一处）：给了 `column` 且这列还在就认它；没给按状态落默认列
+   （done→已完成、doing→进行中、其余→待办）。持久化一律进 `persistent` 列——
+   它没有「挪列」这回事，挪进别的列会让人以为它换了性质。 */
+
+const WORK_TODO_STATUS = ['open', 'doing', 'done', 'dismissed'];
+const WORK_PERSIST_STATUS = ['active', 'paused', 'closed'];
+
+/** 挪进语义列时顺手改状态：看板上看到的列就是这条待办的状态。 */
+const WORK_COLUMN_STATUS = { todo: 'open', doing: 'doing', done: 'done' };
+
+/** 一条待办 → 工作页条目（白名单）；`dismissed` 不进球桌：放下就是不在。 */
+function workTodoRowsOf(value) {
+  if (!Array.isArray(value)) return null;
+  const rows = [];
+  for (const raw of value) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    if (raw.domain !== 'work') continue;
+    const id = typeof raw.id === 'string' ? raw.id : '';
+    const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+    if (id === '' || title === '') continue;
+    if (!WORK_TODO_STATUS.includes(raw.status) || raw.status === 'dismissed') continue;
+    rows.push({
+      id,
+      goalId: typeof raw.goalId === 'string' ? raw.goalId : '',
+      title,
+      note: typeof raw.note === 'string' ? raw.note : '',
+      status: raw.status,
+      ...(typeof raw.column === 'string' && COLUMN_ID.test(raw.column) ? { column: raw.column } : {}),
+      version: Number.isInteger(raw.version) ? raw.version : 0,
+    });
+  }
+  return rows;
+}
+
+/** 一条持久化 → 工作页条目；`closed` 不再显示（收起的记录还在库里，档案可查）。 */
+function workPersistRowsOf(value) {
+  if (!Array.isArray(value)) return null;
+  const rows = [];
+  for (const raw of value) {
+    if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    if (raw.domain !== 'work') continue;
+    const id = typeof raw.id === 'string' ? raw.id : '';
+    const title = typeof raw.title === 'string' ? raw.title.trim() : '';
+    if (id === '' || title === '') continue;
+    if (!WORK_PERSIST_STATUS.includes(raw.status) || raw.status === 'closed') continue;
+    rows.push({
+      id,
+      goalId: typeof raw.goalId === 'string' ? raw.goalId : '',
+      title,
+      note: typeof raw.instruction === 'string' ? raw.instruction : '',
+      status: raw.status,
+      version: Number.isInteger(raw.version) ? raw.version : 0,
+    });
+  }
+  return rows;
+}
+
+/** 归列：见上面那段注释。找不到列（列被删了）回 undefined，条目照实算「没处放」。 */
+function columnOfCard(card, columns) {
+  if (card.column !== undefined) {
+    const named = columns.find((column) => column.id === card.column);
+    if (named !== undefined && named.kind !== 'persistent') return named;
+  }
+  if (card.kind === 'persist') return columns.find((column) => column.kind === 'persistent');
+  const kind = card.status === 'done' ? 'done' : card.status === 'doing' ? 'doing' : 'todo';
+  return columns.find((column) => column.kind === kind);
+}
+
+/**
+ * 布局 + 两份库 → 可渲染的列（列里带 cards）。
+ * `unplaced` 是没处落的条目数：页面照实说，不把看不见的条目当成不存在。
+ * @returns {{columns: object[], unplaced: {todo: number, persist: number}}}
+ */
+function projectBoard(layout, todos, persists) {
+  const columns = layout.map((column) => ({ id: column.id, title: column.title, kind: column.kind, cards: [] }));
+  const unplaced = { todo: 0, persist: 0 };
+  const place = (card) => {
+    const column = columnOfCard(card, columns);
+    if (column === undefined) {
+      unplaced[card.kind === 'persist' ? 'persist' : 'todo'] += 1;
+      return;
+    }
+    column.cards.push(card);
+  };
+  for (const todo of todos) {
+    place({
+      id: todo.id, kind: 'todo', title: todo.title, note: todo.note,
+      status: todo.status, version: todo.version, column: todo.column,
+    });
+  }
+  for (const persist of persists) {
+    place({ id: persist.id, kind: 'persist', title: persist.title, note: persist.note, status: persist.status, version: persist.version });
+  }
+  return { columns, unplaced };
+}
+
+/** 保存布局：只发列的身份，`cards` 一律空（卡片现在住在待办库，不再往文件里写）。 */
+function layoutOf(columns) {
+  return columns.map((column) => ({ id: column.id, title: column.title, kind: column.kind, cards: [] }));
+}
+
+/** 在投影出来的列里找一张卡：卡片动作要知道它属于哪份库。 */
+function cardInColumns(columns, cardId) {
+  for (const column of columns) {
+    const card = column.cards.find((item) => item.id === cardId);
+    if (card !== undefined) return { card, column };
+  }
+  return null;
+}
+
+/** 卡片写失败的统一说法：版本冲突要说清「刚被别处改过」，不含糊成「失败」。 */
+function cardWriteError(reply) {
+  if (reply.code === 'version_conflict') return '这条刚被别处改过（版本冲突），已重新读取，请再操作一次。';
+  return '没写成（' + reply.code + '）：' + reply.message;
 }
 
 function countBoardCards(columns) {
@@ -8085,10 +8289,6 @@ function randomBoardId() {
   return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
 }
 
-function makeCard(title) {
-  return { id: 'card_' + randomBoardId(), title: title.trim(), note: '' };
-}
-
 function makeColumn(title) {
   return { id: 'col_' + randomBoardId(), title: title.trim(), kind: 'custom', cards: [] };
 }
@@ -8096,66 +8296,6 @@ function makeColumn(title) {
 /** 纯函数共用的深拷贝：列与卡都换新对象，调用方拿到的永远是「下一版」。 */
 function cloneColumns(columns) {
   return columns.map((column) => ({ ...column, cards: column.cards.map((card) => ({ ...card })) }));
-}
-
-function addCardToBoard(columns, columnId, card) {
-  if (countBoardCards(columns) >= BOARD_MAX_CARDS) return null;
-  const next = cloneColumns(columns);
-  const column = next.find((item) => item.id === columnId);
-  if (column === undefined || column.cards.some((item) => item.id === card.id)) return null;
-  column.cards.push({ ...card });
-  return next;
-}
-
-function updateCardInBoard(columns, cardId, patch) {
-  const next = cloneColumns(columns);
-  for (const column of next) {
-    const card = column.cards.find((item) => item.id === cardId);
-    if (card === undefined) continue;
-    if (patch.title !== undefined) card.title = patch.title;
-    if (patch.note !== undefined) card.note = patch.note;
-    return next;
-  }
-  return null;
-}
-
-function removeCardFromBoard(columns, cardId) {
-  const next = cloneColumns(columns);
-  for (const column of next) {
-    const index = column.cards.findIndex((item) => item.id === cardId);
-    if (index < 0) continue;
-    column.cards.splice(index, 1);
-    return next;
-  }
-  return null;
-}
-
-/** 移动卡片：`toIndex` 是目标列里「插到第几张之前」；同列原位（含插到自己后面）回 null 算 no-op。 */
-function moveCardInBoard(columns, cardId, toColumnId, toIndex) {
-  const next = cloneColumns(columns);
-  let from = null;
-  let fromIndex = -1;
-  for (const column of next) {
-    const index = column.cards.findIndex((item) => item.id === cardId);
-    if (index < 0) continue;
-    from = column;
-    fromIndex = index;
-    break;
-  }
-  if (from === null) return null;
-  const target = next.find((item) => item.id === toColumnId);
-  if (target === undefined) return null;
-  if (from.id === toColumnId) {
-    const clamped = Number.isInteger(toIndex) ? Math.max(0, Math.min(toIndex, from.cards.length)) : from.cards.length - 1;
-    if (clamped === fromIndex || clamped === fromIndex + 1) return null;
-    const [card] = from.cards.splice(fromIndex, 1);
-    from.cards.splice(clamped > fromIndex ? clamped - 1 : clamped, 0, card);
-    return next;
-  }
-  const [card] = from.cards.splice(fromIndex, 1);
-  const insertAt = Number.isInteger(toIndex) ? Math.max(0, Math.min(toIndex, target.cards.length)) : target.cards.length;
-  target.cards.splice(insertAt, 0, card);
-  return next;
 }
 
 function addColumnToBoard(columns, column) {
@@ -8420,6 +8560,7 @@ function renderBoardCard(h, card, column, index, position, ctx) {
   if (ctx.editingCard !== null && ctx.editingCard.id === card.id) {
     return h('div', {
       key: card.id, className: 'wk-card is-editing' + (ctx.cardsView ? ' wk-card--lg' : ''), 'data-dl': 'board-card', 'data-card': card.id,
+      'data-kind': card.kind,
       onKeyDown: (event) => {
         if (event === null || typeof event !== 'object') return;
         if (event.key !== 'Escape' && event.key !== 'Esc') return;
@@ -8434,23 +8575,32 @@ function renderBoardCard(h, card, column, index, position, ctx) {
         value: ctx.editingCard.title, maxLength: 200,
         onChange: (event) => ctx.patchEditing({ title: event.target.value }),
       })),
-    h('label', { className: 'wk-field' },
-      h('span', null, '备注'),
-      h('textarea', {
-        value: ctx.editingCard.note, maxLength: 1000, rows: 2,
-        onChange: (event) => ctx.patchEditing({ note: event.target.value }),
-      })),
+    /* 持久化的第二段是「到点做什么」，不是备注：它不是给人看的注脚，是醒来时要执行的那句话。 */
+    ctx.editingCard.kind === 'persist'
+      ? h('label', { className: 'wk-field' },
+        h('span', null, '到点要它做什么'),
+        h('textarea', {
+          value: ctx.editingCard.instruction, maxLength: 2000, rows: 3,
+          onChange: (event) => ctx.patchEditing({ instruction: event.target.value }),
+        }))
+      : h('label', { className: 'wk-field' },
+        h('span', null, '备注'),
+        h('textarea', {
+          value: ctx.editingCard.note, maxLength: 1000, rows: 2,
+          onChange: (event) => ctx.patchEditing({ note: event.target.value }),
+        })),
     ctx.cardError === null ? null : h('p', { className: 'wk-error', role: 'alert' }, ctx.cardError),
     h('div', { className: 'wk-edit-actions' },
       h('button', { type: 'button', className: 'btn btn--primary btn--compact', disabled: ctx.busy !== '', onClick: ctx.saveCard }, ctx.busy === 'board' ? '…' : '保存'),
       h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.closeEditor }, '取消')),
     h('div', { className: 'wk-edit-actions wk-edit-secondary' },
-      h('button', {
+      /* 持久化只有「持久化」那一列，没有挪列这回事。 */
+      ctx.editingCard.kind === 'persist' ? null : h('button', {
         type: 'button', className: 'btn btn--ghost btn--compact',
         'aria-label': '移到上一列', title: position.first ? '已经在第一列' : '移到上一列',
         disabled: ctx.busy !== '' || position.first, onClick: () => ctx.moveCard(card.id, -1),
       }, '← 移列'),
-      h('button', {
+      ctx.editingCard.kind === 'persist' ? null : h('button', {
         type: 'button', className: 'btn btn--ghost btn--compact',
         'aria-label': '移到下一列', title: position.last ? '已经在最后一列' : '移到下一列',
         disabled: ctx.busy !== '' || position.last, onClick: () => ctx.moveCard(card.id, 1),
@@ -8460,12 +8610,15 @@ function renderBoardCard(h, card, column, index, position, ctx) {
         : h('button', {
           type: 'button', className: 'btn btn--ghost btn--compact wk-danger-text',
           disabled: ctx.busy !== '', onClick: ctx.askDelete,
-        }, '删除卡片')),
+        }, ctx.editingCard.kind === 'persist' ? '收起这条' : '删除卡片')),
     ctx.confirmDelete
       ? h('div', { className: 'wk-confirm' },
-        h('span', { className: 'wk-confirm-text' }, '删除「' + ctx.editingCard.title.slice(0, 24) + '」？'),
-        h('button', { type: 'button', className: 'btn btn--danger btn--compact', disabled: ctx.busy !== '', onClick: ctx.deleteCard }, '真的删除'),
-        h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.cancelDelete }, '取消删除'))
+        h('span', { className: 'wk-confirm-text' },
+          (ctx.editingCard.kind === 'persist' ? '收起「' : '删除「') + ctx.editingCard.title.slice(0, 24) + '」？'),
+        h('button', {
+          type: 'button', className: 'btn btn--danger btn--compact', disabled: ctx.busy !== '', onClick: ctx.deleteCard,
+        }, ctx.editingCard.kind === 'persist' ? '真的收起' : '真的删除'),
+        h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.cancelDelete }, '取消'))
       : null);
   }
   return h('div', {
@@ -8473,10 +8626,12 @@ function renderBoardCard(h, card, column, index, position, ctx) {
     className: 'wk-card' + (ctx.cardsView ? ' wk-card--lg' : '') + (ctx.dragCardId === card.id ? ' is-dragging' : ''),
     'data-dl': 'board-card',
     'data-card': card.id,
+    'data-kind': card.kind,
     role: 'button',
     tabIndex: 0,
-    draggable: ctx.busy === '',
-    title: '点开编辑；拖动可换列',
+    /* 持久化不挪列：它只有「持久化」那一列，拖了也没处去。 */
+    draggable: ctx.busy === '' && card.kind !== 'persist',
+    title: card.kind === 'persist' ? '点开编辑；持久化不挪列' : '点开编辑；拖动可换列',
     'aria-label': '编辑卡片：' + card.title,
     onClick: () => ctx.openEditor(card),
     onKeyDown: (event) => {
@@ -8584,7 +8739,7 @@ function renderBoardColumn(h, column, columnIndex, ctx) {
       ? h('div', { className: 'wk-add-form' },
         h('input', {
           type: 'text', className: 'wk-card-input', value: ctx.cardDraft, maxLength: 200,
-          placeholder: '这张卡片要做什么',
+          placeholder: column.kind === 'persistent' ? '这件事叫什么（例如：Epic 免费游戏）' : '这张卡片要做什么',
           onChange: (event) => ctx.setCardDraft(event.target.value),
           onKeyDown: (event) => {
             if (event === null || typeof event !== 'object') return;
@@ -8595,6 +8750,22 @@ function renderBoardColumn(h, column, columnIndex, ctx) {
             if (event.key === 'Escape') ctx.cancelAddCard();
           },
         }),
+        /* 持久化要自己醒：标题之外还缺一句「醒来做什么」，缺了就不让加（不替人编一个）。 */
+        column.kind === 'persistent'
+          ? h('input', {
+            type: 'text', className: 'wk-card-input', id: 'new-persist-instruction', value: ctx.persistDraft, maxLength: 2000,
+            placeholder: '到点要它做什么',
+            onChange: (event) => ctx.setPersistDraft(event.target.value),
+            onKeyDown: (event) => {
+              if (event === null || typeof event !== 'object') return;
+              if (event.key === 'Enter') {
+                if (typeof event.preventDefault === 'function') event.preventDefault();
+                ctx.submitCard();
+              }
+              if (event.key === 'Escape') ctx.cancelAddCard();
+            },
+          })
+          : null,
         ctx.cardError === null ? null : h('p', { className: 'wk-error', role: 'alert' }, ctx.cardError),
         h('div', { className: 'wk-edit-actions' },
           h('button', { type: 'button', className: 'btn btn--primary btn--compact', disabled: ctx.busy !== '', onClick: ctx.submitCard }, ctx.busy === 'board' ? '…' : '添加'),
@@ -8682,7 +8853,15 @@ function renderAddColumnControl(h, ctx) {
 
 /** 看板主体：看板视图横向滚动列区；卡片视图纵向大卡，末尾同样能加分区。 */
 function renderBoardBody(h, ctx) {
-  const foot = h('p', { className: 'wk-foot' }, '卡片进「已完成」只代表这张卡做完；目标完成仍要在「目标详情」里逐条勾满成功条件。');
+  const missing = ctx.unplaced === undefined || ctx.unplaced === null ? 0 : ctx.unplaced.persist ?? 0;
+  const foot = [
+    h('p', { key: 'wk-foot', className: 'wk-foot' }, '卡片进「已完成」只代表这张卡做完；目标完成仍要在「目标详情」里逐条勾满成功条件。'),
+    /* 没处落的条目照实说：不放在看不见的地方，也不假装它们不存在。 */
+    missing === 0
+      ? null
+      : h('p', { key: 'wk-foot-missing', className: 'wk-foot', role: 'status' },
+        '有 ' + missing + ' 条长期条目没处放：这块看板没有「持久化」分区，加一个就能看到。'),
+  ].filter((node) => node !== null);
   if (ctx.cardsView) {
     return h('div', { className: 'wk-board-area wk-board-area--cards' },
       h('div', { className: 'wk-card-list' },
@@ -8758,6 +8937,8 @@ function WorkView(props) {
   const [draftError, setDraftError] = useState(null);
   const [addingCard, setAddingCard] = useState(null);
   const [cardDraft, setCardDraft] = useState('');
+  /* 持久化那一列的第二个输入框：醒来到点要做什么。与标题分开存，空着就不让加。 */
+  const [persistDraft, setPersistDraft] = useState('');
   const [cardError, setCardError] = useState(null);
   const [editingCard, setEditingCard] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -8779,7 +8960,16 @@ function WorkView(props) {
   const loading = view.state === 'loading';
   const failed = view.state === 'failed';
   const selectedGoal = rows.find((item) => item.id === selectedId) ?? null;
-  const columns = board.state === 'ready' && board.data !== null ? board.data.columns : [];
+  const workTodos = view.state === 'ready' && view.data !== null ? view.data.todos : [];
+  const workPersists = view.state === 'ready' && view.data !== null ? view.data.persists : [];
+  /* 布局来自 `/boards`（只有列），卡片来自两份库；投影结果才是要画的东西。 */
+  const layout = board.state === 'ready' && board.data !== null ? board.data.columns : [];
+  const projected = projectBoard(
+    layout,
+    workTodos.filter((item) => item.goalId === selectedId),
+    workPersists.filter((item) => item.goalId === selectedId),
+  );
+  const columns = projected.columns;
   const visibleColumns = workView === 'cards' ? cardsOrderOf(columns) : columns;
   const goal = openId === null ? null : rows.find((item) => item.id === openId) ?? null;
   const goalIdsKey = rows.map((item) => item.id).join('|');
@@ -8803,6 +8993,7 @@ function WorkView(props) {
     }
     setAddingCard(null);
     setCardDraft('');
+    setPersistDraft('');
     setCardError(null);
     setEditingCard(null);
     setConfirmDelete(false);
@@ -8959,6 +9150,7 @@ function WorkView(props) {
     setCardError(null);
     setAddingCard(null);
     setCardDraft('');
+    setPersistDraft('');
     setEditingColumn(null);
     setConfirmColumnDelete(false);
     setColumnError(null);
@@ -8978,7 +9170,7 @@ function WorkView(props) {
     setFolded((previous) => ({ ...previous, [columnId]: next }));
   };
 
-  /* 整板保存：唯一写入口。先算新 columns，再带 `expectedVersion` 发；成功用回包换板。 */
+  /* 整板保存：**只存布局**（列与顺序），卡片一律不写。带 `expectedVersion` 发；成功用回包换板。 */
   const saveColumns = async (next) => {
     const current = board.data;
     if (current === null || busy !== '') return false;
@@ -8987,7 +9179,7 @@ function WorkView(props) {
     const reply = await dailyCall(BOARDS_API, {
       goalId: current.goalId,
       expectedVersion: current.version,
-      columns: next,
+      columns: layoutOf(next),
     });
     setBusy('');
     if (reply.ok === true) {
@@ -9012,6 +9204,7 @@ function WorkView(props) {
   const startAddCard = (columnId) => {
     setAddingCard(columnId);
     setCardDraft('');
+    setPersistDraft('');
     setCardError(null);
     setEditingCard(null);
     setEditingColumn(null);
@@ -9020,29 +9213,80 @@ function WorkView(props) {
   const cancelAddCard = () => {
     setAddingCard(null);
     setCardDraft('');
+    setPersistDraft('');
     setCardError(null);
   };
 
+  /* 卡片写入口：待办打 `/todos`，持久化打 `/persists`。写成功重读 `/state`——
+     库是唯一真相，页面不自己改本地副本。 */
+  const writeCard = async (kind, body) => {
+    setBusy('board');
+    const reply = await assistCall(kind === 'persist' ? '/persists' : '/todos', body);
+    setBusy('');
+    return reply;
+  };
+
+  /* 写失败：版本冲突要说清「刚被别处改过」并重读，不让编辑器停在一个过期版本上。 */
+  const failCard = (reply) => {
+    setCardError(cardWriteError(reply));
+    if (reply.code !== 'version_conflict') return;
+    setEditingCard(null);
+    setConfirmDelete(false);
+    setNote({ tone: 'warn', text: '这条刚被别处改过：已按最新版本重读，请再打开一次。' });
+    refresh();
+  };
+
   const submitCard = async () => {
-    if (addingCard === null || busy !== '') return;
+    if (addingCard === null || busy !== '' || selectedGoal === null) return;
+    const column = columns.find((item) => item.id === addingCard);
+    if (column === undefined) {
+      setCardError('这个分区已经不在这块看板里了。');
+      return;
+    }
     const title = cardDraft.trim();
     if (title === '') {
       setCardError('卡片需要标题。');
       return;
     }
-    const next = addCardToBoard(columns, addingCard, makeCard(title));
-    if (next === null) {
-      setCardError('这块看板最多 200 张卡片。');
+    let reply;
+    if (column.kind === 'persistent') {
+      const instruction = persistDraft.trim();
+      if (instruction === '') {
+        setCardError('「到点要它做什么」不能空：持久化要自己醒，得知道醒来做什么。');
+        return;
+      }
+      reply = await writeCard('persist', {
+        action: 'add',
+        input: { domain: 'work', goalId: selectedGoal.id, title, instruction },
+      });
+    } else {
+      reply = await writeCard('todo', {
+        action: 'add',
+        /* 看板上的一张卡不等于一条要主人办的事：默认 agent 档，要进 Today 得显式给 attention。 */
+        input: {
+          domain: 'work', goalId: selectedGoal.id, title, note: '', column: column.id,
+          lane: 'agent', source: { kind: 'agent' },
+        },
+      });
+    }
+    if (reply.ok !== true) {
+      failCard(reply);
       return;
     }
     setCardError(null);
-    const saved = await saveColumns(next);
-    if (saved) setCardDraft('');
+    setCardDraft('');
+    setPersistDraft('');
+    refresh();
   };
 
   const openEditor = (card) => {
     lastCardId.current = card.id;
-    setEditingCard({ id: card.id, title: card.title, note: card.note });
+    setEditingCard({
+      id: card.id, kind: card.kind, version: card.version,
+      title: card.title, note: card.note,
+      /* 持久化的第二条文字是 instruction；后端没有「备注」这个字段。 */
+      instruction: card.kind === 'persist' ? card.note : '',
+    });
     setConfirmDelete(false);
     setCardError(null);
     setAddingCard(null);
@@ -9065,38 +9309,70 @@ function WorkView(props) {
       setCardError('卡片需要标题。');
       return;
     }
-    const next = updateCardInBoard(columns, editingCard.id, { title, note: editingCard.note.trim() });
-    if (next === null) {
-      setCardError('这张卡片已经不在这块看板里了。');
+    let reply;
+    if (editingCard.kind === 'persist') {
+      const instruction = (editingCard.instruction ?? '').trim();
+      if (instruction === '') {
+        setCardError('「到点要它做什么」不能空。');
+        return;
+      }
+      reply = await writeCard('persist', {
+        action: 'update', id: editingCard.id, expectedVersion: editingCard.version,
+        input: { title, instruction },
+      });
+    } else {
+      reply = await writeCard('todo', {
+        action: 'update', id: editingCard.id, expectedVersion: editingCard.version,
+        input: { title, note: editingCard.note.trim() },
+      });
+    }
+    if (reply.ok !== true) {
+      failCard(reply);
       return;
     }
     setCardError(null);
-    const saved = await saveColumns(next);
-    if (saved) closeEditor();
+    closeEditor();
+    refresh();
   };
 
+  /* 删待办是真删（`remove`）；收起持久化只改状态（`close`），记录留在库里可查。 */
   const deleteCard = async () => {
     if (editingCard === null || busy !== '') return;
-    const next = removeCardFromBoard(columns, editingCard.id);
-    if (next === null) {
-      setCardError('这张卡片已经不在这块看板里了。');
+    const reply = editingCard.kind === 'persist'
+      ? await writeCard('persist', { action: 'close', id: editingCard.id, expectedVersion: editingCard.version })
+      : await writeCard('todo', { action: 'remove', id: editingCard.id, expectedVersion: editingCard.version });
+    if (reply.ok !== true) {
+      failCard(reply);
       return;
     }
-    const saved = await saveColumns(next);
-    if (saved) closeEditor();
+    setCardError(null);
+    closeEditor();
+    refresh();
   };
 
-  const moveCard = async (cardId, direction) => {
-    if (busy !== '') return;
-    /* 卡片视图的分区顺序和存储顺序不同，「← 移列 / 移列 →」按用户看到的顺序走。 */
-    const at = visibleColumns.findIndex((column) => column.cards.some((card) => card.id === cardId));
-    if (at < 0) return;
-    const target = visibleColumns[at + direction];
-    if (target === undefined) return;
-    const next = moveCardInBoard(columns, cardId, target.id, target.cards.length);
-    if (next === null) return;
-    const saved = await saveColumns(next);
-    if (!saved) return;
+  /* 挪一张待办：进语义列顺手改状态（看到的列就是它的状态），进自定义列只改归位。 */
+  const moveCardTo = async (cardId, target) => {
+    const found = cardInColumns(columns, cardId);
+    if (found === null || found.column.id === target.id) return;
+    if (found.card.kind === 'persist') {
+      setCardError('持久化不挪列：它就是「持久化」那一列。');
+      return;
+    }
+    if (target.kind === 'persistent') {
+      setCardError('待办不能挪进「持久化」：要长期反复做，请在那里新建一条持久化。');
+      return;
+    }
+    const status = WORK_COLUMN_STATUS[target.kind];
+    const reply = await writeCard('todo', {
+      action: 'move', id: found.card.id, expectedVersion: found.card.version,
+      input: { column: target.id, ...(status === undefined ? {} : { status }) },
+    });
+    if (reply.ok !== true) {
+      failCard(reply);
+      return;
+    }
+    setCardError(null);
+    refresh();
     /* 编辑器保持打开，可以连按移到更远的列；把卡片带进视野（拖拽之外的第二条路）。 */
     if (typeof setTimeout !== 'function') return;
     setTimeout(() => {
@@ -9110,15 +9386,25 @@ function WorkView(props) {
     }, 0);
   };
 
-  const dropOnColumn = async (columnId, index) => {
+  const moveCard = async (cardId, direction) => {
+    if (busy !== '') return;
+    /* 卡片视图的分区顺序和存储顺序不同，「← 移列 / 移列 →」按用户看到的顺序走。 */
+    const at = visibleColumns.findIndex((column) => column.cards.some((card) => card.id === cardId));
+    if (at < 0) return;
+    const target = visibleColumns[at + direction];
+    if (target === undefined) return;
+    await moveCardTo(cardId, target);
+  };
+
+  const dropOnColumn = async (columnId) => {
     const cardId = dragCardId;
     setDragCardId('');
     setDropColumnId('');
     setDropIndex(-1);
     if (cardId === '' || busy !== '') return;
-    const next = moveCardInBoard(columns, cardId, columnId, index);
-    if (next === null) return;
-    await saveColumns(next);
+    const target = columns.find((column) => column.id === columnId);
+    if (target === undefined) return;
+    await moveCardTo(cardId, target);
   };
 
   const startEditColumn = (column) => {
@@ -9162,7 +9448,9 @@ function WorkView(props) {
     const column = columns.find((item) => item.id === editingColumn.id);
     if (column === undefined) return;
     if (column.cards.length > 0) {
-      setColumnError('这一列还有 ' + column.cards.length + ' 张卡片，先移走才能删。');
+      setColumnError(column.kind === 'persistent'
+        ? '这一列还有 ' + column.cards.length + ' 条持久化；先在库里收起它们（或换一条看板）才能删这个分区。'
+        : '这一列还有 ' + column.cards.length + ' 张卡片，先移走才能删。');
       setConfirmColumnDelete(false);
       return;
     }
@@ -9271,15 +9559,17 @@ function WorkView(props) {
   const boardCtx = {
     columns, busy, boardError, boardReady: board.state === 'ready', boardFailed: board.state === 'failed',
     view: workView, switchView, cardsView: workView === 'cards', displayColumns: visibleColumns,
+    /* 投影没处落的条目数：页脚照实说，不把看不见的条目当成不存在。 */
+    unplaced: projected.unplaced,
     isFolded, toggleFold,
-    addingCard, cardDraft, cardError,
+    addingCard, cardDraft, persistDraft, cardError,
     editingCard, confirmDelete,
     editingColumn, columnError, confirmColumnDelete,
     addingColumn, columnDraft,
     dragCardId, dropColumnId, dropIndex,
     scrollState, scrollRef, scrollBoard,
     onScrollBoard: measureScroll,
-    setCardDraft, setColumnDraft, setConfirmDelete,
+    setCardDraft, setPersistDraft, setColumnDraft, setConfirmDelete,
     cancelDelete: () => setConfirmDelete(false),
     openDetail: () => {
       if (selectedGoal !== null) setOpenId(selectedGoal.id);
@@ -10357,37 +10647,237 @@ function AboutView(props) {
   ];
 }
 
-/** 「生活」页：持久化 + 待办两段，任务卡形状。2026-12-10 先做占位：每段摆虚线占位卡
-    （卡上是「占位」标 + 静态灰条），计数写真实的 0 条；不摆假任务标题，也没有目标切换器。 */
-function LifeView() {
-  const { createElement: h } = useReact();
-  const placeholderCard = (index) => h('li', {
-    key: 'life-skel-' + index,
-    className: 'life-card is-placeholder',
-    'data-dl': 'life-placeholder',
+/** 生活侧没有归属的条目落在「其他想法」这个视图分组里；它不是真目标，不进 goals。 */
+const LIFE_OTHER = '__other__';
+
+const LIFE_GOAL_STATUS = { active: '进行中', paused: '已暂停', done: '已完成', blocked: '受阻' };
+const LIFE_PERSIST_STATUS = { active: '在跑', paused: '已暂停', closed: '已收起' };
+const LIFE_TODO_STATUS = { open: '待办', doing: '在做', done: '已完成', dismissed: '已放下' };
+
+/** 一句话把持久化的策略讲清楚：看什么 / 不看什么 / 什么算重要。没写就直说没写。 */
+function lifePolicyLine(item) {
+  const policy = item.policy === null || item.policy === undefined ? {} : item.policy;
+  const parts = [];
+  if (Array.isArray(policy.include) && policy.include.length > 0) parts.push('看：' + policy.include.join('、'));
+  if (Array.isArray(policy.exclude) && policy.exclude.length > 0) parts.push('不看：' + policy.exclude.join('、'));
+  if (typeof policy.decide === 'string' && policy.decide !== '') parts.push('判断：' + policy.decide);
+  return parts.length === 0 ? '还没写策略' : parts.join('；');
+}
+
+/** 生活页是排期视图：「月-日 时:分」就够，年份不占位置。 */
+function lifeWhen(iso) {
+  return typeof iso === 'string' && iso.length >= 16 ? iso.slice(5, 16).replace('T', ' ') : '';
+}
+
+/** 拉一次生活页要的三份数据：目标 / 持久化 / 待办。形状不对算失败，不按空算。 */
+async function loadLife() {
+  const result = await assistCall('/state');
+  if (result.ok !== true) return { state: 'failed', data: null, error: result.message };
+  const body = result.body ?? {};
+  if (!Array.isArray(body.goals) || !Array.isArray(body.persists) || !Array.isArray(body.todos)) {
+    return { state: 'failed', data: null, error: '接口返回的形状不对：缺 goals / persists / todos。' };
+  }
+  return { state: 'ready', data: { goals: body.goals, persists: body.persists, todos: body.todos }, error: null };
+}
+
+/** 「生活」页：想法列表 → 想法详情（持久化 / 待办两段）。
+    数据一次拿 `/dsh-assistant/api/state`；「其他想法」是视图分组，不是系统造的目标。
+    持久化本阶段只存记录（唤醒器在阶段四），没有排期就照实写「未排期」，不写「下次唤醒」。 */
+function LifeView({ onAsk }) {
+  const { createElement: h, useState } = useReact();
+  const { view, refresh } = useAssistPage(loadLife);
+  const [openId, setOpenId] = useState(null);
+  const [note, setNote] = useState(null);
+
+  const data = view.data === null || view.data === undefined
+    ? { goals: [], persists: [], todos: [] }
+    : view.data;
+  const goals = data.goals.filter((goal) => goal.domain === 'life');
+  const groups = new Map();
+  const bucket = (key) => {
+    if (!groups.has(key)) groups.set(key, { persists: [], todos: [] });
+    return groups.get(key);
+  };
+  for (const item of data.persists) {
+    if (item.domain !== 'life') continue;
+    bucket(item.goalId === undefined ? LIFE_OTHER : item.goalId).persists.push(item);
+  }
+  for (const item of data.todos) {
+    if (item.domain !== 'life') continue;
+    bucket(item.goalId === undefined ? LIFE_OTHER : item.goalId).todos.push(item);
+  }
+  const countsOf = (id) => groups.get(id) ?? { persists: [], todos: [] };
+
+  /* 勾掉一条生活待办：改状态、不删记录；成功重读一次（宿主已经是新状态）。 */
+  const settle = async (id) => {
+    const result = await assistCall('/todos', { action: 'complete', id });
+    if (result.ok !== true) {
+      setNote({ tone: 'bad', text: '这条没改成：' + result.message });
+      return;
+    }
+    setNote({ tone: 'ok', text: '已标成做完。' });
+    refresh();
+  };
+
+  const loading = view.state === 'loading';
+  const failed = view.state === 'failed';
+
+  const ideaCard = (id, title, meta, badgeText) => h('li', {
+    key: id,
+    className: 'life-card',
+    'data-dl': 'life-idea',
+    'data-idea': id,
+    role: 'button',
+    tabIndex: 0,
+    onClick: () => { setNote(null); setOpenId(id); },
+    onKeyDown: (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      setNote(null);
+      setOpenId(id);
+    },
   },
-  h('span', { className: 'badge badge--plain' }, '占位'),
-  h('span', { className: 'life-skel life-skel-title', 'aria-hidden': 'true' }),
-  h('span', { className: 'life-skel life-skel-note', 'aria-hidden': 'true' }));
-  const section = (id, title, cards) => h('div', {
+  h('div', { className: 'life-row' },
+    h('strong', { className: 'life-title' }, title),
+    badgeText === '' ? null : h('span', { className: 'badge badge--plain' }, badgeText)),
+  h('p', { className: 'life-note' }, meta));
+
+  const persistRow = (item) => h('li', {
+    key: item.id, className: 'life-card', 'data-dl': 'life-persist', 'data-persist': item.id,
+  },
+  h('div', { className: 'life-row' },
+    h('strong', { className: 'life-title' }, item.title),
+    h('span', { className: 'badge badge--plain' }, LIFE_PERSIST_STATUS[item.status] ?? item.status)),
+  h('p', { className: 'life-note' }, lifePolicyLine(item)),
+  h('div', { className: 'life-meta' },
+    h('span', null, item.nextWakeAt === undefined ? '未排期' : '下次 ' + lifeWhen(item.nextWakeAt)),
+    h('span', null, item.lastRun === undefined || item.lastRun.at === undefined
+      ? '还没跑过'
+      : '上次 ' + lifeWhen(item.lastRun.at))));
+
+  const todoRow = (item) => h('li', {
+    key: item.id, className: 'life-card', 'data-dl': 'life-todo', 'data-todo': item.id,
+  },
+  h('div', { className: 'life-row' },
+    h('strong', { className: 'life-title' }, item.title),
+    item.status === 'open' || item.status === 'doing'
+      ? h('button', {
+        type: 'button',
+        className: 'btn btn--ghost btn--compact',
+        'data-dl': 'life-todo-done',
+        onClick: () => { void settle(item.id); },
+      }, '勾掉')
+      : h('span', { className: 'badge badge--plain' }, LIFE_TODO_STATUS[item.status] ?? item.status)),
+  item.note ? h('p', { className: 'life-note' }, item.note) : null,
+  item.lane === 'agent'
+    ? h('div', { className: 'life-meta' }, h('span', null, '她自己的事，不打扰你'))
+    : null);
+
+  const section = (id, title, rows, emptyText) => h('div', {
     key: id, className: 'sec-group', id: 'group-life-' + id,
   },
   h('div', { className: 'sec', 'data-dl': 'sec' },
     h('h2', null, title),
-    h('span', { className: 'sec-count', 'data-dl': 'sec-count' }, '0 条')),
+    h('span', { className: 'sec-count', 'data-dl': 'sec-count' }, rows.length + ' 条')),
   h('div', { className: 'panel' },
-    h('ul', { className: 'life-list' }, [0, 1].slice(0, cards).map(placeholderCard))));
+    rows.length === 0
+      ? h('div', { className: 'empty-state' }, emptyText)
+      : h('ul', { className: 'life-list' }, rows)));
+
+  const skeleton = () => h('ul', { className: 'life-list' },
+    [0, 1].map((index) => h('li', {
+      key: 'life-skel-' + index, className: 'life-card is-placeholder', 'aria-hidden': 'true',
+    },
+    h('span', { className: 'life-skel life-skel-title' }),
+    h('span', { className: 'life-skel life-skel-note' }))));
+
+  const failedBlock = h('div', { className: 'row row--lead', 'data-dl': 'row' },
+    h('span', { className: 'ico-tile' }, icon('i-warn', 16)),
+    h('div', { className: 'row-main' },
+      h('div', { className: 'row-top' },
+        h('span', { className: 'badge badge--danger' }, '没读到'),
+        h('h3', { className: 'row-title' }, '生活这块没读到')),
+      h('p', { className: 'row-why' }, (view.error ?? '宿主没响应')
+        + '。已经写下的东西不会因为这次没读到而消失。')),
+    h('div', { className: 'row-end' },
+      h('div', { className: 'row-end-btns' },
+        h('button', {
+          type: 'button', className: 'btn btn--secondary btn--compact', onClick: refresh,
+        }, '重新读一次'))));
+
+  const detailId = openId === null || openId === undefined ? null : openId;
+  const current = detailId === null
+    ? null
+    : detailId === LIFE_OTHER
+      ? { id: LIFE_OTHER, statement: '其他想法', status: 'active' }
+      : goals.find((goal) => goal.id === detailId);
+  const showDetail = current !== null && current !== undefined;
+
+  const listBody = h('div', { key: 'life-ideas', className: 'sec-group', id: 'group-life-ideas' },
+    h('div', { className: 'sec', 'data-dl': 'sec' },
+      h('h2', null, '长期想法'),
+      h('span', { className: 'sec-count', 'data-dl': 'sec-count' }, goals.length + ' 条')),
+    h('div', { className: 'panel' },
+      h('ul', { className: 'life-list' }, [
+        ...goals.map((goal) => ideaCard(
+          goal.id,
+          goal.statement,
+          countsOf(goal.id).persists.length + ' 条持久化 · ' + countsOf(goal.id).todos.length + ' 条待办',
+          LIFE_GOAL_STATUS[goal.status] ?? '')),
+        ideaCard(
+          LIFE_OTHER,
+          '其他想法',
+          countsOf(LIFE_OTHER).persists.length + ' 条持久化 · ' + countsOf(LIFE_OTHER).todos.length + ' 条待办',
+          '零散'),
+      ]),
+      goals.length === 0
+        ? h('div', { className: 'empty-state' }, '还没有长期想法。在对话里说一句「我想长期关注……」，她会把它立成一条。')
+        : null));
+
+  const detailBody = showDetail
+    ? [
+      h('div', { key: 'life-detail-head', className: 'life-detail-head' },
+        h('button', {
+          type: 'button',
+          className: 'btn btn--ghost btn--compact',
+          'data-dl': 'life-back',
+          onClick: () => { setNote(null); setOpenId(null); },
+        }, icon('i-chev-l', 13), h('span', null, '全部想法')),
+        h('strong', null, current.statement)),
+      section('persist', '持久化', countsOf(current.id).persists.map(persistRow), '这条想法下还没有持久化。'),
+      section('todo', '待办', countsOf(current.id).todos.map(todoRow), '这条想法下没有待办。'),
+    ]
+    : null;
+
+  const noteLine = note === null
+    ? null
+    : h('p', { className: 'dl-assist-msg', 'data-tone': note.tone ?? '' }, note.text);
 
   return [
     h('div', { key: 'life-stage-bar', className: 'stage-bar' },
       h('div', { className: 'stage-meta' },
         h('strong', null, '生活'),
         h('span', null, '·'),
-        h('span', null, '0 条'))),
+        h('span', null, loading ? '读取中' : goals.length + ' 个想法')),
+      h('div', { className: 'stage-actions' },
+        typeof onAsk === 'function'
+          ? h('button', {
+            type: 'button',
+            className: 'btn btn--ghost btn--compact',
+            'data-dl': 'life-ask',
+            onClick: () => onAsk('我想长期关注……'),
+          }, '跟她提一个想法')
+          : null,
+        h('button', {
+          type: 'button',
+          className: 'btn btn--ghost btn--compact',
+          'data-dl': 'life-refresh',
+          onClick: refresh,
+        }, icon('i-refresh', 13), h('span', null, '刷新')))),
     h('div', { key: 'life-pane', className: 'pane', id: 'life-pane' },
       h('div', { className: 'pane-stack life-stack' },
-        section('persist', '持久化', 1),
-        section('todo', '待办', 2))),
+        noteLine,
+        failed ? failedBlock : (loading ? skeleton() : (showDetail ? detailBody : listBody)))),
   ];
 }
 
@@ -10563,6 +11053,43 @@ function DailyPage() {
     return () => { alive = false; };
   }, [reload, date]);
 
+  /* 总体待办（DV-LIFE-001）：Today「需要注意」的可点条目来自 /dsh-assistant/api/todos。
+     与 brief 并行读、各说各话：这一路失败只让那一块说实话，不拖累整页。 */
+  const [todos, setTodos] = useState({ state: 'loading', data: null, error: null });
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const result = await assistCall('/todos?lane=attention,approval&status=open,doing');
+      if (!alive) return;
+      if (result.ok !== true) {
+        setTodos({ state: 'failed', data: null, error: result.message });
+        return;
+      }
+      const rows = result.body !== null && Array.isArray(result.body.todos) ? result.body.todos : null;
+      setTodos(rows === null
+        ? { state: 'failed', data: null, error: '接口返回的形状不对：没有 todos 数组。' }
+        : { state: 'ready', data: rows, error: null });
+    })();
+    return () => { alive = false; };
+  }, [reload, date]);
+
+  /* 点掉一条待办：注意项 → complete；审批项 → 同意 complete / 否决 dismiss。
+     成功后本地摘掉（宿主已经落了状态）；失败只说失败，不假装已点掉。 */
+  const settleTodo = async (id, action) => {
+    const result = await assistCall('/todos', { action, id });
+    if (result.ok !== true) {
+      pushToast('这条没改成：' + result.message, 'bad');
+      return false;
+    }
+    setTodos((previous) => ({
+      state: previous.state,
+      data: Array.isArray(previous.data) ? previous.data.filter((row) => row.id !== id) : previous.data,
+      error: previous.error,
+    }));
+    pushToast(action === 'dismiss' ? '已放下，不再提醒。' : '已标成做完。', 'ok');
+    return true;
+  };
+
   /* 「梳理一次」：不等定时，立刻跑一轮。失败要说清楚是哪一步失败，不吞掉。 */
   const scanNow = async (kind) => {
     if (scanning) return;
@@ -10672,6 +11199,8 @@ function DailyPage() {
   const panes = {
     today: h(TodayView, {
       today,
+      todos,
+      onSettleTodo: settleTodo,
       date,
       onDate: setDate,
       onOpenCalendar: () => openDialog('calendar'),
@@ -10685,7 +11214,7 @@ function DailyPage() {
     work: h(WorkView, { focus, onOpenSchedule: openSchedule, onOpenTrace: openTrace, onAsk: ask }),
     /* 生活与关于她（2026-12-10）：生活两段先占位；关于她把任务整页压成窄栏，
        悄悄话 / 日记先占位，数据与动作都不在这里新开一套。 */
-    life: h(LifeView, null),
+    life: h(LifeView, { onAsk: ask }),
     about: h(AboutView, { focus, onOpenGoal: openGoal, onOpenTrace: openTrace, onAsk: ask }),
   };
 
@@ -10847,9 +11376,10 @@ function apply(ctx) {
         /* 生活与关于她（2026-12-10）：组件与占位文案，测试直接断言形状与真话。 */
         AboutView, LifeView, SmileyAvatar,
         ABOUT_WHISPER_TEXT, ABOUT_DIARY_TEXT, ABOUT_SECTIONS, ABOUT_DEFAULT,
-        /* 工作看板：投影、纯函数与组件（测试直接渲染 WorkView）。 */
-        WorkView, boardOf, countBoardCards, makeCard, makeColumn,
-        addCardToBoard, updateCardInBoard, removeCardFromBoard, moveCardInBoard,
+        /* 工作看板：布局投影、归列规则与组件（测试直接渲染 WorkView）。
+           卡片不再是看板文件里的东西，所以没有 makeCard / addCardToBoard 这一组纯函数了。 */
+        WorkView, boardOf, countBoardCards, makeColumn,
+        projectBoard, layoutOf, workTodoRowsOf, workPersistRowsOf, cardInColumns,
         addColumnToBoard, updateColumnInBoard, removeColumnFromBoard,
         cardsOrderOf, isFoldableColumn,
       },

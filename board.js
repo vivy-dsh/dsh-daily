@@ -7,10 +7,12 @@
  *
  *   $DSH_HOME/daily/boards/<goalId>.json
  *
- * 一块看板 = 四列默认（待办 / 进行中 / 持久化 / 已完成）+ 可选自定义分区，
- * 卡片只有 `title` 与可选 `note`。保存是整板一次 CAS：`expectedVersion` 不等于
- * 当前版本就回 `version_conflict`，绝不静默覆盖。同一文件的读-改-写走串行队列，
- * 两个请求同时保存也只会有一个成功。
+ * 一块看板 = 四列默认（待办 / 进行中 / 持久化 / 已完成）+ 可选自定义分区。
+ * **2026-12-11 起这里只存布局**（列与顺序，schema 2）：卡片搬进个人助手的
+ * `todos.json` / `persists.json`，落盘前 `layoutOnly()` 把每列的 `cards` 清空；
+ * 读旧 schema 1 文件仍按原样读出（里面的卡片页面不再使用），下次保存即清空。
+ * 保存是整板一次 CAS：`expectedVersion` 不等于当前版本就回 `version_conflict`，
+ * 绝不静默覆盖。同一文件的读-改-写走串行队列，两个请求同时保存也只会有一个成功。
  *
  * 读失败（坏 JSON / 缺字段 / 超过 1 MB）一律回 `dependency_missing`，**不**回空看板：
  * 空看板会让用户的下一次编辑把原文件覆盖掉。文件不存在才是「种子看板」。
@@ -51,8 +53,10 @@ export const DEFAULT_COLUMNS = Object.freeze([
   Object.freeze({ id: 'col_done', title: '已完成', kind: 'done' }),
 ])
 
-/** 存储 schema：将来换形状时靠它分流。 */
-const SCHEMA = 1
+/** 存储 schema。
+ *  1 = 卡片住在看板文件里（2026-12-09 起）；2 = 2026-12-11 起看板只存布局（列与顺序），
+ *  卡片搬进个人助手的待办 / 持久化库。读的时候两个版本都认，写的永远是 2。 */
+const SCHEMA = 2
 
 /** 结构化失败。调用方（路由/页面）按 `code` 决定状态码与文案。 */
 function failure(code, message) {
@@ -146,6 +150,11 @@ export function normalizeColumns(value) {
   }
 }
 
+/** 落盘前的布局投影：schema 2 只存列的身份，卡片一律清空（卡片住在助手待办库）。 */
+function layoutOnly(columns) {
+  return columns.map((column) => ({ id: column.id, title: column.title, kind: column.kind, cards: [] }))
+}
+
 /** 看板文件路径。`goalId` 调用方必须先过 `BOARD_ID`，这里只负责拼。 */
 function boardPath(root, goalId) {
   return join(root, 'daily', 'boards', goalId + '.json')
@@ -174,7 +183,7 @@ async function readBoardFile(file, goalId) {
   } catch {
     return failure('dependency_missing', `看板文件不是合法 JSON：${file}`)
   }
-  if (!isPlainObject(parsed) || parsed.schema !== SCHEMA || parsed.goalId !== goalId
+  if (!isPlainObject(parsed) || (parsed.schema !== SCHEMA && parsed.schema !== 1) || parsed.goalId !== goalId
     || !Number.isInteger(parsed.version) || parsed.version < 1) {
     return failure('dependency_missing', `看板文件形状不对：${file}`)
   }
@@ -265,7 +274,7 @@ export async function saveBoard(root, body) {
       if (expected !== undefined && expected !== 0) {
         return failure('version_conflict', `看板还不存在，期望版本只能是 0，收到 ${expected}`)
       }
-      const board = { goalId, version: 1, columns: checked.columns, updatedAt: now }
+      const board = { goalId, version: 1, columns: layoutOnly(checked.columns), updatedAt: now }
       const written = await writeBoardFile(file, board)
       return written ?? success({ board, created: true })
     }
@@ -273,7 +282,7 @@ export async function saveBoard(root, body) {
     if (expected !== current.board.version) {
       return failure('version_conflict', `看板版本是 ${current.board.version}，命令期望 ${expected}`)
     }
-    const board = { goalId, version: current.board.version + 1, columns: checked.columns, updatedAt: now }
+    const board = { goalId, version: current.board.version + 1, columns: layoutOnly(checked.columns), updatedAt: now }
     const written = await writeBoardFile(file, board)
     return written ?? success({ board, created: false })
   })
@@ -320,7 +329,7 @@ export async function mutateBoard(root, goalId, mutate) {
     }
     const checked = normalizeColumns(result.columns ?? before.columns)
     if (checked.ok !== true) return checked
-    const board = { goalId, version: before.version + 1, columns: checked.columns, updatedAt: new Date().toISOString() }
+    const board = { goalId, version: before.version + 1, columns: layoutOnly(checked.columns), updatedAt: new Date().toISOString() }
     const written = await writeBoardFile(file, board)
     return written ?? success({ board, created: before.version === 0, ...(result.focus === undefined ? {} : { focus: result.focus }) })
   })
