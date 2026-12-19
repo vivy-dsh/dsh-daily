@@ -1,20 +1,19 @@
 /**
- * dsh-daily —— 个人助手的六路只读扫描。
+ * dsh-daily —— 个人助手的五路只读扫描（TODOLIST 数据源 2026-12-15 已摘除）。
  *
- * 一条规矩：**只读，不改任何人**。TODOLIST、工单、提案、schedule、会话投影
+ * 一条规矩：**只读，不改任何人**。工单、提案、schedule、会话投影
  * 都是别人的数据；这里只读、只截断、只给「证据指针」，写盘由 `job.js` 负责。
  *
  * 每一路都单独 try/catch：一路读不到（401、库被锁、文件还没写）只丢自己一条
  * warning，别的照常。**「读失败」和「0 条」必须分得开**——前者进 warnings，
  * 后者就是空数组，右栏文案不一样。
  *
- * 一期不调模型，所以截断只按字数：标题 120、理由 240。工单 prompt、TODOLIST
- * 的 Scope 这类可能带本机路径的长文一律不进产物。
+ * 一期不调模型，所以截断只按字数：标题 120、理由 240。工单 prompt 这类可能
+ * 带本机路径的长文一律不进产物。
  * @module dsh-daily/sources
  */
 
 import { readFile, readdir, stat } from 'node:fs/promises'
-import { existsSync } from 'node:fs'
 
 /** 每路最多交出的条数，防止一次扫描把产物撑爆。 */
 const MAX_PER_SOURCE = 20
@@ -38,31 +37,7 @@ const SEVERITY_RANK = { high: 0, normal: 1, low: 2 }
 const join = (root, ...parts) => [String(root).replace(/[\\/]+$/, ''), ...parts].join('/')
 
 /**
- * 仓库根目录：配置里写了就用配置，否则依次试环境变量、`process.cwd()`、
- * `DSH_HOME` 的上两级。判据只有一个——那里有 `TODOLIST.md`。
- * @param {{root: string, configured?: string, cwd?: string, env?: object}} input
- * @returns {string|null}
- */
-export function resolveRepoRoot({ root, configured = '', cwd = process.cwd(), env = process.env }) {
-  const candidates = [configured, env.DIVA_REPO_ROOT, cwd, join(root, '..', '..')]
-  for (const candidate of candidates) {
-    if (typeof candidate !== 'string' || candidate === '') continue
-    try {
-      if (existsSync(join(candidate, 'TODOLIST.md'))) return candidate
-    } catch {
-      /* 访问不了就当这个候选不存在。 */
-    }
-  }
-  return null
-}
-
-async function readText(file, limit = MAX_TASK_BYTES) {
-  const info = await stat(file)
-  if (!info.isFile() || info.size > limit) throw new Error('文件过大或不是普通文件')
-  return readFile(file, 'utf8')
-}
-
-/**
+ * 纯函数：只服务测试与历史产物的解释，`sources` 已不再调用它（TODOLIST 不是数据源了）。
  * 解析 `TODOLIST.md` 的 `## NOW` 块。只认两种行：`- [ ]`（未完成）与紧随其后的
  * `状态:` / `目标:` / `开始:` 行；`- [x]` 和状态写着 done 的一律跳过。
  * 纯函数，测试直接喂字符串。
@@ -119,16 +94,6 @@ function toTodolistItem(entry) {
     severity: rank === 'P1' ? 'high' : rank === 'P3' ? 'low' : 'normal',
     source: { type: 'todolist', ...id === '' ? {} : { id } },
     evidence: `TODOLIST.md:${entry.line}`,
-  }
-}
-
-async function todolistSource({ repoRoot }) {
-  if (repoRoot === null) return { items: [], warnings: [{ source: 'todolist', reason: '根目录没定位到（找不到 TODOLIST.md）' }] }
-  try {
-    const markdown = await readText(join(repoRoot, 'TODOLIST.md'))
-    return { items: parseTodolist(markdown).slice(0, MAX_PER_SOURCE), warnings: [] }
-  } catch (error) {
-    return { items: [], warnings: [{ source: 'todolist', reason: `读不到：${clip(String(error?.message ?? error), 80)}` }] }
   }
 }
 
@@ -251,7 +216,7 @@ export function parseSchedule(raw, { now }) {
 
 async function scheduleSource({ root, now }) {
   try {
-    const body = await readText(join(root, 'storages', 'schedule.json'))
+    const body = await readFile(join(root, 'storages', 'schedule.json'), 'utf8')
     return { items: parseSchedule(JSON.parse(body), { now }), warnings: [] }
   } catch (error) {
     return { items: [], warnings: [{ source: 'schedule', reason: `读不到：${clip(String(error?.message ?? error), 80)}` }] }
@@ -331,18 +296,16 @@ export async function readProjections({ dir, wantTodos = true, wantGoals = false
  * @param {object} input
  * @param {string} input.root `$DSH_HOME`。
  * @param {string[]} input.types 要跑哪几路（`config.attention.sources` 里为真的）。
- * @param {string} input.repoRoot 配置里的仓库根（可为空）。
  * @param {number} input.now 毫秒。
  * @param {string|null} input.origin 宿主 origin。
  * @param {Function} [input.fetchImpl] 注入用（测试）。
  * @returns {Promise<{items: object[], warnings: object[], counts: object}>}
  */
-export async function collect({ root, types, repoRoot: configuredRoot = '', now, origin = null, fetchImpl = globalThis.fetch }) {
+export async function collect({ root, types, now, origin = null, fetchImpl = globalThis.fetch }) {
   const wanted = new Set(types)
   const items = []
   const warnings = []
   const counts = {}
-  const repoRoot = wanted.has('todolist') ? resolveRepoRoot({ root, configured: configuredRoot }) : null
 
   const run = async (name, task) => {
     try {
@@ -356,18 +319,23 @@ export async function collect({ root, types, repoRoot: configuredRoot = '', now,
     }
   }
 
-  if (wanted.has('todolist')) await run('todolist', () => todolistSource({ repoRoot }))
   if (wanted.has('tickets')) await run('tickets', () => fetchTickets({ origin, fetchImpl }))
   if (wanted.has('proposals')) {
     await run('proposal', () => readProposals({ dbPath: join(root, 'evolution', 'evolution.db') }))
   }
   if (wanted.has('schedules')) await run('schedules', () => scheduleSource({ root, now }))
-  if (wanted.has('todos') || wanted.has('goals')) {
-    await run('projection', () => readProjections({
-      dir: join(root, 'storages', 'session_projcache', 'sessions'),
-      wantTodos: wanted.has('todos'),
-      wantGoals: wanted.has('goals'),
-    }))
+  if (wanted.has('goals')) {
+    /* 会话待办（todos）已于 2026-12-15 从 attention 摘除：它会把会话里正在做的事
+       当成「需要注意」推给主人。只保留 goals，且 goals 默认仍关闭。
+       readProjections 给的是 {todos, goals}，run() 收的是 {items}：这里只拼 goals。 */
+    await run('projection', async () => {
+      const result = await readProjections({
+        dir: join(root, 'storages', 'session_projcache', 'sessions'),
+        wantTodos: false,
+        wantGoals: true,
+      })
+      return { items: [...result.goals], warnings: result.warnings }
+    })
   }
 
   const seen = new Set()

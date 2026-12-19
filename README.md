@@ -3,10 +3,18 @@
 DIVA 的「日常」工作台，外加一个跑在后台的「个人助手」。
 
 - 左栏连接 Superagent 主会话；右栏是 Today、工作、生活、关于她四个页签（2026-12-10 信息架构：任务整页压成窄栏搬进「关于她」，悄悄话只剩指路；2026-12-11 生活页接上目标 / 持久化 / 待办，日记仍占位）。
-- 「个人助手」是 VIVY工具 里的第二个入口：面板管配置，也管悄悄话（消息流、依据、接受/忽略、写作规则、最近处理）；后台按间隔只读扫六路数据源，把「需要注意的事」写进 `$DSH_HOME/daily/<YYYY-MM-DD>.json`，Today 页最上面读它。
+- 「个人助手」是 VIVY工具 里的第二个入口：面板管配置，也管悄悄话（消息流、依据、接受/忽略、写作规则、最近处理）；后台按间隔只读扫四类数据源（tickets / proposals / schedules / goals），把「需要注意的事」写进 `$DSH_HOME/daily/<YYYY-MM-DD>.json`，Today 页最上面读它。
 - 一期不调模型：没有摘要、没有「想了解」。面板上的每日简报设置先存着，二期才接。
 
 插件使用宿主的 React 与 ModuleLoader，不需要单独构建。
+
+## 开发者模式
+
+默认关闭（陪伴模式）时，`dsh-superagent-reset` 写下的 `<html data-diva-developer-mode="off">`
+让日常隐藏「工作」页签与「关于她 › 任务」栏（默认落到悄悄话）；Today 的「需要注意」过滤
+工作类 attention 与 `domain: work` 的待办。宿主 `job.js` 的 `scan` 同时不再采集
+tickets / proposals / schedules / goals；个人简报 worker（公开搜索）继续运行。打开后恢复。
+设计见 [`docs/companion-developer-mode.md`](../../docs/companion-developer-mode.md)。
 
 ## 当前行为
 
@@ -19,6 +27,9 @@ DIVA 的「日常」工作台，外加一个跑在后台的「个人助手」。
 - 关于她 › 悄悄话 2026-12-10 起只剩一句指路：内容整页在「个人助手」（详见[悄悄话搬到个人助手](#悄悄话搬到个人助手2026-12-10)）；日记还没有数据源，只做占位。
 - 生活页 2026-12-11 实装：想法列表（生活目标 + 「其他想法」）→ 想法详情「持久化 / 待办」两段；数据走 `/dsh-assistant/api/state` 的 goals / persists / todos，按 `domain: 'life'` 分组，不另开一套存储。
 - 工作页是「每个目标一块看板」：顶部胶囊切目标（epic），看板默认四列「待办 / 进行中 / 持久化 / 已完成」（story），支持看板 / 卡片两种视图、添加分区、加/改/移/删卡片、从页面新建目标；聊天里也能用 `daily_board` 工具做同一套动作。看板文件只存布局（`$DSH_HOME/daily/boards/<goalId>.json`），卡片在个人助手的待办 / 持久化库里，与目标引擎分开（详见[工作页与看板](#工作页与看板)）。
+- 2026-12-12 起工作页按项目管：卡片带 `lane`（要你 / 待批 / agent 自己办）、`priority`（高 / 普通 / 低）、`dueAt`；卡面直接画徽章，编辑器能改三样。Today「需要注意」最多展开 6 条待办（其余留在工作页并照实报数），审批项的「同意开工」转 doing + agent，不把卡标成做完；工作页卡片另有「放下这条」（dismiss，档案保留）与「删除卡片」两条不同的路。
+- 2026-12-13 起工作页的排版：卡片编辑器进**遮罩层独立卡片**（不再挤在 230px 列里，点遮罩/Esc/× 回原卡）；左栏对话与右栏台账之间**可拖 7px 分隔条**（双击回 50/50，比例存 `dl.split.ratio`，≤760 单列隐藏）；看板字号整体收小一档；底部**横向滚动条常驻**，看板高度固定在台账内，列区自己纵向滚。
+- 2026-12-13 起左栏的对话**不再丢字**：草稿按会话 id 存本地（`dsh-daily/draft/<sessionId>`，20k 字上限），发送成功才删；切面板、刷新、宿主重启之后回到输入框，并有一行「上一条没发出去的话放回来了，接着写就行」。认到的主会话钉在 `dsh-daily/master`：会话列表按最近活动重排、或磁盘上那条同名的旧 orchestrator 冒出来时，左栏不会被换到另一条会话上。主面板选择存 `dsh-daily/panel`：DSH 把它退回会话页（刷新 / 热重载 / 宿主重启）之后，自动接回上次的「日常」或「个人助手」；主人已经选了别的会话或面板就不抢。
 - 页面里的 genui 子集用于展示；卡片按钮只把一句话填进左栏输入框（`dlUiPick`），不调用宿主动作。
 
 ## 关于她：任务与为你推荐
@@ -57,7 +68,9 @@ DIVA 的「日常」工作台，外加一个跑在后台的「个人助手」。
 
 ### 工具面：`daily_board`（主会话在聊天里改看板）
 
-- 一个工具、十个动作：`list`（目标 + 各看板概况，拿 `goalId` 用）、`read`（含列与条目 id）、`goal_create`（原话 + 成功条件，返回 `goalId`，不需要 `goalId`）、`card_add` / `card_update` / `card_move` / `card_remove`、`column_add` / `column_rename` / `column_remove`。
+- 一个工具、十一个动作：`list`（目标 + 各看板概况，拿 `goalId` 用）、`read`（含列与条目 id / lane / priority / dueAt / version）、`focus`（项目经理视图：需要你 / agent 可推进 / 放久了 / 48 小时内到期四组 + 计数）、`goal_create`（原话 + 成功条件，返回 `goalId`，不需要 `goalId`）、`card_add` / `card_update` / `card_move` / `card_remove`、`column_add` / `column_rename` / `column_remove`。
+- `focus` 只读：先看「需要你」和「agent 可推进」，再决定把哪几条的 `lane` 调到 attention / approval；排序是优先级 → 到期 → 最近更新。
+- `card_add` / `card_update` 能写 `lane` / `priority` / `dueAt`（`null` 清空）；`card_move` 可只给 `status`（open / doing / done）。这是 agent 做「轻重缓急」判断的写入口；没有它，读回来的卡片只剩标题。
 - `goal_create` 走个人助手的 `assistantWork.upsert`：目标仍由目标引擎写 `$DSH_HOME/assistant/goals.json`，工具不直接碰；返回 `goalId` 后再用 `card_add` 往那块看板放卡。
 - **卡片动作写的是待办库，不是看板文件**（2026-12-11）：`card_add/card_update/card_move/card_remove` 转发给 `assistantTodo`，新卡默认 `lane:'agent'`（不打扰主人；要进 Today 得另用 `assistant_todo` 给 `attention`）。`read` 回包同时带 `board`（列）与 `items`（待办 / 持久化的投影）。
 - `column` 写分区 id（`col_doing`）或标题（「进行中」）都认；`position` 从 1 开始，省略就追加。
@@ -89,7 +102,7 @@ DIVA 的「日常」工作台，外加一个跑在后台的「个人助手」。
   - 任务：真数据，`TasksView compact`，见上一节。窄栏里整张卡就是详情入口，不再单独占一行「详情」键；删除键靠右、常态就是危险色。
   - 从工作页点任务卡「详情」跳进来时带着 `focus.tab === 'task'`，`AboutView` 自己把选择器切到「任务」——不然会落在看不见详情的那一栏。
 - **生活**：`LifeView`，两级——想法列表（`domain: 'life'` 的目标 + 「其他想法」兜底分组，点一条进详情）→ 详情里 `.sec-group` 两段，顺序固定 **持久化 → 待办**。持久化行写策略一句话、下次唤醒（没有排期就写「未排期」）、上次运行；待办行可「勾掉」（POST `complete`，不删档案）。数据走 `/dsh-assistant/api/state`，读取中与读不到各有自己的脸。
-- **没接的**（记在 `TODOLIST.md` DV-UI-037）：日记数据源、悄悄话栏内容、头像 / 名字从 Laputa 人格读。生活两段已接真实数据（DV-LIFE-001/002）；唤醒器仍留阶段四，持久化的「下次唤醒」目前只是它自己写的意向，没有排期就显示「未排期」。
+- **没接的**（历史任务编号 DV-UI-037，见 `docs/TODOLIST.md`）：日记数据源、悄悄话栏内容、头像 / 名字从 Laputa 人格读。生活两段已接真实数据（DV-LIFE-001/002）；唤醒器仍留阶段四，持久化的「下次唤醒」目前只是它自己写的意向，没有排期就显示「未排期」。
 - 纯客户端改动：**Ctrl+F5 即生效，不需要重启宿主**。
 
 ## 前端样式与页签
@@ -118,30 +131,67 @@ DIVA 的「日常」工作台，外加一个跑在后台的「个人助手」。
 
 宿主同时保留旧的 `.html` 读取接口，但自由 HTML 开关关闭时不会把整页 HTML 渲成 iframe。JSON 是当前主路径。
 
+## 每日新闻（2026-12-16 起显示文章正文）
+
+2026-12-16 主人确认：每日新闻卡要显示**文章正文本身**（标题、来源/作者/日期、正文段落/小标题/列表/引用），不是「来源 + 标题 + 一句摘要 + 推荐理由」。2026-12-17 起常规由下一节的「每日简报 agent」跑；这一节仍是卡片规则与固定管线的兜底。
+
+- 数据文件仍是 `$DSH_HOME/today/<日期>.news.json`，每张卡仍是 `title + body + nodes`（可带 `url`）；旧卡继续按旧样子渲染。
+- 流程：搜索/去重 → `job.js` 把 7 天内已推过的 storyKey 交给 worker（`seenNews`，这些 story 连抓取与翻译都跳过）→ worker 对剩下的 story 调宿主 `ctx.web.fetch` 抓原文（失败时 `news-fetch.js` 再直连兜底一次，跨源跳转 apex→www 这类宿主不跟的也能抓到）→ `article.js` 抽正文（优先 `<article>`，其次 `<main>`、`<body>`；保留段落、`h2`–`h6`、列表项、引用，去掉导航/页眉页脚/脚本/表单；读 `og:site_name`、`author`、`article:published_time` 等元信息）→ 不是中文时用 worker 现有的模型路线逐块译成中文 → 生成 genui 卡。
+- 新卡节点：`📰 每日新闻` badge + `原文 ↗` 链接、`h2` 标题、`站点 · 作者 · 日期` 小字、正文块；连续 `li` 合成一个 `list`。有正文时不再画「这条讲什么」「为什么值得看」两个 callout。卡片底部的「问问她」由客户端统一加。
+- 没有正文的卡（抓取或抽取失败）：只画 badge + 原文链接 + 标题 + `来源 · 热度` 小字 + 「原文正文没抓到，点「原文 ↗」看全文。」，多来源合并时再附来源表；**不再退回「这条讲什么 / 为什么值得看」摘要卡**。
+- 预算：抽取时最多 30 块 / 6000 字；落卡前再按 30 块 / 8000 字裁，单串 ≤2000 字，总节点 ≤40；被裁切时卡底多一行「正文较长，以上为节选；全文见原文链接。」。
+- 失败：抓不到/抽不出正文 → 只保留标题、来源与原文链接（如上）；翻译失败 → 保留原文正文；两种情况都只影响各自那张卡，warnings 分别记「新闻正文 · N 条原文抓取失败，已只保留标题和原文链接」与「新闻正文 · N 条原文翻译失败，已显示原文」。
+- 抓取先走宿主 `web` 服务（由 profile 的 web fetch 提供器决定），失败才由插件直连兜底；直连不读凭据、只跟 http(s) 与 HTML/文本类型。所以改完**必须重启宿主**，只刷新页面不够。
+- 今天已经显示过的旧卡不会原地变成正文：7 天去重里已有的 story 不会被重新抓取；要立刻看新卡，清掉 `daily/news/seen.json` 里对应的 key 再点「生成简报」，或者等下一批新 story。
+
+## 每日简报 agent（2026-12-17 起）
+
+2026-12-17 主人定：**每日新闻、推荐、她的简报、想了解 全部改由一个 agent 来跑**，不再是固定 worker 管线；层级是 Superagent 主会话 → 每日简报子 agent（主编，depth 1）→ 它再按需派自己的子 agent（depth 2）；完成后自动通知主会话，由主会话告诉用户。
+
+- 触发不变：定时（08:30）与 `POST /run {kind:'digest'}` 都走 `job.digest()`。手动点在 `index.js` 的 `/run` 里**立刻**回 `{ok:true, dispatched:true, message:'已派给 agent，完成后主会话会通知你。'}`（已在跑则回「每日简报已经在生成中…」），digest 在后台跑。
+- 派活：`agent-briefing.js` 的 `createDailyAgentRunner` 用 `findMainAgent()` 找 `orchestrator-*` 且没有 `parentSession` 的主会话（live 的找不到时退回 `orchestrator.masterId`）作 parent，调 `ctx.subagents.startActivation({ provider:'spawn', parent: 主会话, agentPreset:'dsh-daily-news', delivery:'parent', maxDepth:2, prompt })`。
+- preset：`DAILY_NEWS_PRESET`（首次派活时 `agentPresets.register` 注册，惰性、失败可重试）只含 `tool-web`（检索+抓取）、`tool-subagent`（provider spawn、agentPreset 仍是 `dsh-daily-news`、maxDepth 2）、时间上下文与压缩；**没有 shell、写文件、问用户工具**。
+- 交回：子 agent 用 `daily_publish` 工具一次交回 `{ news, digest, learn, diary }`。这个工具在 `agent/created` 时按 `agentPreset==='dsh-daily-news'` 且 `delegationDepth===1` 只绑给主编；内容写到 `$DSH_HOME/daily/briefing/<childId>.json`。worker 在 activation 结束后读回，`buildAgentNewsCards` / `buildAgentLearnCards` 折成今天的数据文件（genui 节点仍由插件生成，UI 契约不变）。没有正文的新闻会被丢掉，不会退回「这条讲什么 / 为什么值得看」摘要卡。
+- 通知：activation 用 `delivery:'parent'`，子 agent 结束时 Subagent 服务会自动把结算消息（含子 agent 最后一句总结）投回主会话并唤醒它；prompt 约定主编最后用一两句中文总结「今天生成了什么」。
+- 兜底：找不到主会话 / `subagents` 不可用 / preset 注册失败时，退回原来的 `runBriefingWorker` 固定管线，并在 warnings 里加一条「每日简报 agent · …本次退回固定管线」。
+- 测试：`tests/daily-agent-briefing.test.mjs` 17 例（含下面的「需要注意」agent）；`tests/daily-today.test.mjs` 的 `/run` digest / scan 用例改为等后台落盘；client 的 scan 识别 `dispatched` 并显示「已派给 agent…」。
+
+## 需要注意 agent（2026-12-18 起）
+
+2026-12-18 主人定：「需要注意」也改由 agent 来跑（之前是 `job.scan()` 的规则扫描 + Today 页面从待办库按 lane/逾期自己投影）。
+
+- 候选收集不变：`job.scan()` 仍用 `sources.collect()` 只读扫 tickets / proposals / schedules / goals，并读 `$DSH_HOME/assistant/todos.json` 里 open/doing 且 lane 是 attention / approval 或已逾期的待办（key `todo:<id>`，source.type `assistantTodos`，最多 20 条）。
+- 派活：`agent-briefing.js` 的 `attentionWorker` 用主会话作 parent、`agentPreset:'dsh-daily-attention'`、`delivery:'caller'`（不唤醒主会话）派「需要注意编辑」子 agent；preset 只有人设 + 时间上下文，没有 web / 子代理 / shell 工具。
+- 交回：子 agent 用 `daily_publish_attention` 工具交 `{items:[{ref, why, severity}]}`（ref 只能是候选的 key）；只绑给该 preset 且 delegationDepth===1 的编辑。宿主 `buildAttentionItems` 把 why/severity 合回候选（未知 ref 丢弃），写入 `today/<日期>.json` 的 `attention`。内容落 `$DSH_HOME/daily/briefing/attention-<childId>.json`。
+- 失败兜底：agent 不可用 / 注册失败 / 没交回时，`job.scan()` 用这次规则扫描的 `collected.items` 写 attention，并在 warnings 里加「需要注意 agent · …本轮退回规则扫描」。
+- 手动「梳理一次」（`POST /run {kind:'scan'}`）：先回 `{ok:true, dispatched:true, message:'已派给 agent，整理好后会显示在「需要注意」。'}`（已在跑则回 running），scan 在后台跑；结果落盘后刷新页面能看到。
+- Today 页面：`brief.attention` 里 `sourceType==='assistantTodos'` 的条目不在普通「需要注意」行里重复出现，而是用来挑「总体待办」行（仍是原来的待办行样式：问问她 / 忽略）；页面不再按 lane/逾期规则自己挑待办。工作页不变。
+- 测试：`tests/daily-agent-briefing.test.mjs` 新增 8 例（normalize / buildAttentionItems / prompt / publish 工具 / 待办候选 / worker / 无主会话 / preset）；`daily-job` 的 scan 行为不变（无 attentionWorker 时规则扫描）；`daily-today` 的 scan 例改为等后台落盘。
+
 ## 个人助手
 
 ### 文件
 
 | 路径 | 谁写 | 内容 |
 | --- | --- | --- |
-| `$DSH_HOME/daily/config.json` | 面板（`PUT /dsh-daily/api/config`） | 开关、时区、扫描间隔、六路源开关、简报设置、失败阈值、保留天数、仓库根 |
+| `$DSH_HOME/daily/config.json` | 面板（`PUT /dsh-daily/api/config`） | 开关、时区、扫描间隔、四类源开关、简报设置、失败阈值、保留天数、仓库根 |
 | `$DSH_HOME/daily/state.json` | 作业 | 上次扫描时刻、连续失败次数、是否暂停、上次错误 |
 | `$DSH_HOME/daily/<日期>.json` | 作业 | 当天产物：`{ranAt, attention[], digest[], warnings[], error?}` |
 | `$DSH_HOME/daily/boards/<goalId>.json` | 工作页（`POST /dsh-daily/api/boards`） | 一块看板：只有列（`cards` 恒为空数组），schema 2（读 1 与 2，写 2）；每次保存 `version +1` |
 | `$DSH_HOME/today/<日期>.json` | 别的 worker | 今日卡，本插件只读；个人助手不碰它 |
 
-产物只留白名单字段，`title` 截 120、`why` 截 240、`evidence` 截 200；attention 最多 40 条，warnings 最多 12 条，digest 一期恒为空。ticket 的 `prompt` 与 TODOLIST 的 `Scope` 永不进产物。
+产物只留白名单字段，`title` 截 120、`why` 截 240、`evidence` 截 200；attention 最多 40 条，warnings 最多 12 条，digest 一期恒为空。ticket 的 `prompt` 永不进产物（TODOLIST 数据源已于 2026-12-15 摘除）。
 
-### 六路只读数据源
+### 四类只读数据源
+
+现行 `SOURCE_TYPES` 为 `tickets`、`proposals`、`schedules`、`goals`（`job.js`）。`todolist` 与 `todos` 数据源已于 2026-12-15 从 attention 摘除；旧 `TODOLIST.md` 已迁入 `docs/TODOLIST.md` 仅作历史参考。
 
 | 类型 | 读什么 | 读不到时 |
 | --- | --- | --- |
-| `todolist` | `TODOLIST.md` 的 `## NOW` 块，未完成粗体条目 | 目录里没有这个文件 → 一条 warning |
 | `tickets` | `GET /orchestrator/api/tickets?state=person&limit=100` | 非 200 或连不上 → warning，不当 0 条 |
 | `proposals` | `evolution/evolution.db` 里每个提案的最新版本，`proposed`/`validated` | 库没建 → 「提案库还没建（没跑过 Dream）」 |
 | `schedules` | `storages/schedule.json`，`active` 且 48 小时内到期 | 文件缺/空 → warning |
-| `todos` | `storages/session_projcache/sessions/*.json` 里 `in_progress` 的会话待办 | 读不了的会话计数进 warning |
-| `goals` | 同上，`active`/`paused`/`blocked` 的会话目标（默认关） | 同上 |
+| `goals` | 会话投影里 `active`/`paused`/`blocked` 的会话目标（默认关） | 读不了计数进 warning |
 
 所有源都是只读；不写别人的状态，不递归扫 `.artifacts`。
 
@@ -179,9 +229,11 @@ DIVA 的「日常」工作台，外加一个跑在后台的「个人助手」。
 | --- | --- |
 | `index.js` | 宿主路由：今日卡/历史、月视图、配置、状态、工作看板、立刻扫 |
 | `job.js` | 个人助手作业层：配置校验、状态、到点判定、产物读写、保留期清理、定时器 |
+| `briefing-worker.js` | 搜索与偏好投影、每日新闻正文抓取/翻译、模型改写、日记与观察 |
+| `article.js` | 每日新闻正文抽取：HTML / Markdown → 卡片块 + 站点/作者/日期；纯函数、不联网 |
 | `board.js` | 工作看板存储：四列种子、白名单校验、按目标一文件、整板 CAS、读-改-写（`mutateBoard`）；存的是布局，不是卡片 |
 | `board-tool.js` | `daily_board` 工具面：动作 → 列数组的纯命令、目标/看板概况、只绑顶层会话 |
-| `sources.js` | 六路只读扫描与产物条目（severity/证据行号/截断） |
+| `sources.js` | 只读扫描与产物条目（severity/证据行号/截断；现行启用四类源） |
 | `client.js` | 工作台、消息显示、Markdown 与 genui 子集渲染、个人助手面板、工作看板 |
 | `cordis.patch.yml` | bundle 注册 |
 | `VENDORED-genui.md` | genui 来源、版权、MIT 许可全文与同步说明 |
@@ -193,10 +245,10 @@ DIVA 的「日常」工作台，外加一个跑在后台的「个人助手」。
 在 diva-dsh 根目录运行：
 
 ```powershell
-node --test --test-isolation=none tests/daily-client.test.mjs tests/daily-board.test.mjs tests/daily-board-tool.test.mjs tests/daily-job.test.mjs tests/daily-sources.test.mjs tests/daily-today.test.mjs
+node --test --test-isolation=none tests/daily-client.test.mjs tests/daily-article.test.mjs tests/daily-board.test.mjs tests/daily-board-tool.test.mjs tests/daily-job.test.mjs tests/daily-sources.test.mjs tests/daily-today.test.mjs tests/daily-briefing-worker.test.mjs tests/daily-sections.test.mjs
 ```
 
-`--test-isolation=none` 是给本机沙箱用的（子进程 spawn 被拒），普通机器直接 `node --test ...` 即可。这些用例覆盖渲染、卡片校验、旧格式兼容、配置校验与原子写、到点判定、失败暂停、六路源的读不到语义与路由边界。
+`--test-isolation=none` 是给本机沙箱用的（子进程 spawn 被拒），普通机器直接 `node --test ...` 即可。这些用例覆盖渲染、卡片校验、旧格式兼容、新闻正文抽取/翻译/失败退回、配置校验与原子写、到点判定、失败暂停、数据源的读不到语义与路由边界。
 
 仍未由自动化覆盖、需要运行期验收的：真实宿主重启后左栏分组是否把「个人助手」放进 VIVY工具、面板在 1280/680 窄窗下的排版、以及 worker 自动产出链路。
 

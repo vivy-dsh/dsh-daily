@@ -17,11 +17,13 @@
  * @module dsh-daily/job
  */
 
+import { readDeveloperMode } from '../_shared/developer-mode.mjs'
+
 /** 配置 schema 版本；将来改形状时靠它分流。 */
 export const CONFIG_VERSION = 1
 
-/** 六路数据源的名字（与 `config.attention.sources` 的键一致）。 */
-export const SOURCE_TYPES = Object.freeze(['todolist', 'tickets', 'proposals', 'schedules', 'todos', 'goals'])
+/** 五路数据源的名字（与 `config.attention.sources` 的键一致）。TODOLIST 数据源已于 2026-12-15 摘除。 */
+export const SOURCE_TYPES = Object.freeze(['tickets', 'proposals', 'schedules', 'goals'])
 
 /** 产品的默认值；面板读到的一半「推荐值」就是这一份。 */
 export const DEFAULTS = Object.freeze({
@@ -31,18 +33,18 @@ export const DEFAULTS = Object.freeze({
   attention: {
     everyMinutes: 15,
     sources: {
-      todolist: true,
       tickets: true,
       proposals: true,
       schedules: true,
-      todos: true,
       goals: false,
     },
   },
   digest: {
     at: '08:30',
     days: 'daily',
-    missed: 'skip',
+    /* 2026-12-18：宿主/机器重启错过 08:30 时，启动后补跑当天那一期（以前默认 skip，
+       结果重启当天「每日新闻」就整天空着）。要「错过不补」的用户可在设置里改回 skip。 */
+    missed: 'run-on-start',
     maxItems: 8,
     language: 'zh',
     length: 'short',
@@ -50,8 +52,6 @@ export const DEFAULTS = Object.freeze({
   },
   failure: { maxConsecutive: 3 },
   retentionDays: 30,
-  paths: { repoRoot: '' },
-  userInsight: { enabled: true, allowMainSession: false, workspaceIds: [] },
 })
 
 /** `digest.days` 的枚举。 */
@@ -68,7 +68,10 @@ const MAX_BRIEF_BYTES = 256 * 1024
 const MAX_ITEMS = 40
 const MAX_TITLE = 120
 const MAX_WHY = 240
+/** 「需要注意」卡片正文上限（与 agent-briefing 的 ATTENTION_BODY_MAX 一致）。 */
+const MAX_BODY = 240
 const MAX_EVIDENCE = 200
+const NEWS_SEEN_TTL = 7 * 86_400_000
 
 const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value)
 
@@ -163,17 +166,6 @@ export function normalizeConfig(raw) {
     problems.push('retentionDays 要在 1–365 之间')
   }
 
-  const insight = isObject(source.userInsight) ? source.userInsight : {}
-  if (insight.enabled !== undefined && typeof insight.enabled !== 'boolean') problems.push('userInsight.enabled 必须是布尔值')
-  if (insight.allowMainSession !== undefined && typeof insight.allowMainSession !== 'boolean') problems.push('userInsight.allowMainSession 必须是布尔值')
-  const validId = id => typeof id === 'string' && id.trim() && id.length <= 160
-  if (insight.workspaceIds !== undefined && (!Array.isArray(insight.workspaceIds) || insight.workspaceIds.length > 8
-      || insight.workspaceIds.some(id => !validId(id)))) {
-    problems.push('userInsight.workspaceIds 最多包含 8 个有效的工作区 ID')
-  }
-  const workspaceIds = Array.isArray(insight.workspaceIds) ? [...new Set(insight.workspaceIds.filter(validId))].slice(0, 8) : []
-  const paths = isObject(source.paths) ? source.paths : {}
-  const repoRoot = clip(paths.repoRoot, 400)
 
   return {
     config: {
@@ -184,8 +176,6 @@ export function normalizeConfig(raw) {
       digest: { at, days, missed, maxItems, language, length, topics },
       failure: { maxConsecutive },
       retentionDays,
-      paths: { repoRoot },
-      userInsight: { enabled: insight.enabled !== false, allowMainSession: insight.allowMainSession === true, workspaceIds },
     },
     problems,
   }
@@ -275,9 +265,84 @@ export function statePath(root) {
   return join(dailyDir(root), 'state.json')
 }
 
-/** 某天的产物路径。 */
+/** 某天的「需要注意」产物路径（task-81 起写在 today/；旧 daily/<date>.json 只读保留）。 */
 export function briefPath(root, date) {
+  return join(root, 'today', `${date}.json`)
+}
+
+/** 旧 brief 路径：只读兼容历史数据，不再写。 */
+export function legacyBriefPath(root, date) {
   return join(dailyDir(root), `${date}.json`)
+}
+
+/** 某天某个分区的卡片文件（与 brief 分开写，避免两个写者互相覆盖）。 */
+export function sectionPath(root, date, channel) {
+  return join(root, 'today', `${date}.${channel}.json`)
+}
+
+/** 一张卡只保留 card 契约字段，别把内部 storyKey 等塞进文件。 */
+function publicCard(card) {
+  const value = { title: String(card.title ?? '').slice(0, 200) }
+  if (typeof card.body === 'string' && card.body !== '') value.body = card.body.slice(0, 600)
+  if (Array.isArray(card.nodes) && card.nodes.length > 0) value.nodes = card.nodes
+  if (typeof card.url === 'string' && /^https?:\/\//i.test(card.url)) value.url = card.url.slice(0, 600)
+  return value
+}
+
+/**
+ * 7 天内已经推过的 storyKey；给 worker 在抓正文前先跳过，省掉会被丢掉的那批抓取与翻译。
+ * @param {string} root DSH_HOME。
+ * @returns {Promise<string[]>} 仍在 7 天去重窗口内的 story key。
+ */
+export async function readSeenNews(root) {
+  const stored = await readJsonFile(join(dailyDir(root), 'news', 'seen.json'), {})
+  if (stored === null || typeof stored !== 'object' || Array.isArray(stored)) return []
+  const now = Date.now()
+  return Object.entries(stored)
+    .filter(([, at]) => {
+      const stamp = Date.parse(at)
+      return Number.isFinite(stamp) && now - stamp < NEWS_SEEN_TTL
+    })
+    .map(([key]) => key)
+}
+
+/**
+ * 新闻跨天去重：7 天内同一 storyKey 不再推。
+ * @param {string} root DSH_HOME。
+ * @param {Array<object>} cards buildNewsCards 的结果。
+ * @returns {Promise<Array<object>>} 本轮真正要写的卡。
+ */
+async function filterSeenNews(root, cards) {
+  const seenFile = join(dailyDir(root), 'news', 'seen.json')
+  const stored = await readJsonFile(seenFile, {})
+  const now = Date.now()
+  const keep = []
+  const state = stored !== null && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}
+  for (const card of Array.isArray(cards) ? cards : []) {
+    const key = typeof card.storyKey === 'string' ? card.storyKey : ''
+    if (key !== '') {
+      const previous = Date.parse(state[key] ?? '')
+      if (Number.isFinite(previous) && now - previous < NEWS_SEEN_TTL) continue
+      state[key] = new Date(now).toISOString()
+    }
+    keep.push(card)
+  }
+  const cutoff = now - NEWS_SEEN_TTL
+  for (const key of Object.keys(state)) {
+    const at = Date.parse(state[key])
+    if (!Number.isFinite(at) || at < cutoff) delete state[key]
+  }
+  await writeJsonAtomic(seenFile, state)
+  return keep
+}
+
+/** 原子写一个分区文件；空数组也写，让界面能区分「跑了但没有」与「没跑过」。 */
+async function writeSection(root, date, channel, cards, generatedAt) {
+  const list = Array.isArray(cards) ? cards.filter(card => card && typeof card.title === 'string' && card.title !== '') : []
+  await writeJsonAtomic(sectionPath(root, date, channel), {
+    channel, generatedAt, cards: list.map(publicCard),
+  })
+  return list.length
 }
 
 function join(root, ...parts) {
@@ -393,11 +458,12 @@ function normalizeItem(row, kind) {
   const title = clip(row.title, MAX_TITLE)
   if (title === '') return null
   const source = isObject(row.source) ? row.source : {}
-  const type = SOURCE_TYPES.includes(source.type) || ['gmail', 'calendar'].includes(source.type) ? source.type : 'todolist'
+  const type = typeof source.type === 'string' && source.type !== '' ? source.type : 'todos'
   const item = {
     key: clip(row.key, 160) || `${type}:${title}`,
     title,
     why: clip(row.why, MAX_WHY),
+    body: clip(row.body, MAX_BODY),
     severity: ['high', 'normal', 'low'].includes(row.severity) ? row.severity : 'normal',
     source: {
       type,
@@ -418,6 +484,53 @@ function normalizeItem(row, kind) {
   return item
 }
 
+/** 「需要注意」的忽略清单：按条目 key 去重，落 `$DSH_HOME/daily/ignored.json`。 */
+export function ignoredPath(root) {
+  return join(root, 'daily', 'ignored.json')
+}
+
+/**
+ * 读忽略清单。
+ * @param {string} root `$DSH_HOME`。
+ * @returns {Promise<Set<string>>} 被忽略的条目 key。
+ */
+export async function readIgnored(root) {
+  const raw = await readJsonFile(ignoredPath(root), { version: 1, keys: [] })
+  const keys = isObject(raw) && Array.isArray(raw.keys)
+    ? raw.keys.filter((key) => typeof key === 'string' && key !== '')
+    : []
+  return new Set(keys.slice(-2000))
+}
+
+/**
+ * 忽略清单命中：新卡片 key 是 `attention:<ref>`，旧清单里存的是 `<ref>`（如 `ticket:t1`），两种都认。
+ * @param {Set<string>} ignored 忽略清单。
+ * @param {string} key 条目的 key。
+ * @returns {boolean}
+ */
+function isIgnoredKey(ignored, key) {
+  if (ignored.has(key)) return true
+  return key.startsWith('attention:') && ignored.has(key.slice('attention:'.length))
+}
+
+/**
+ * 记一条忽略；同一个 key 不重复写。
+ * @param {string} root `$DSH_HOME`。
+ * @param {string} key 条目 key（客户端原样送来，长度已校验）。
+ * @returns {Promise<boolean>} 写成功为 true。
+ */
+export async function addIgnored(root, key) {
+  if (typeof key !== 'string' || key === '' || key.length > 160) return false
+  const keys = await readIgnored(root)
+  keys.add(key)
+  await writeJsonAtomic(ignoredPath(root), {
+    version: 1,
+    keys: [...keys].slice(-2000),
+    updatedAt: new Date().toISOString(),
+  })
+  return true
+}
+
 /**
  * 把磁盘上的产物洗成能交给右栏的形状：只认白名单键、截断、封顶。
  * 坏文件当「今天还没扫过」（null），不报错。
@@ -427,11 +540,18 @@ function normalizeItem(row, kind) {
  */
 export async function readBrief(root, date) {
   if (!DATE.test(date)) return null
-  const raw = await readJsonFile(briefPath(root, date), undefined)
+  let raw = await readJsonFile(briefPath(root, date), undefined)
+  /* 旧 daily/<date>.json 只读兼容；新 today/<date>.json 才算 brief。 */
+  if (!isObject(raw) || (!Array.isArray(raw.attention) && !Array.isArray(raw.workerAttention) && !Array.isArray(raw.digest))) {
+    raw = await readJsonFile(legacyBriefPath(root, date), undefined)
+  }
   if (raw === undefined || !isObject(raw)) return null
+  /* 被忽略过的条目不再出现在「需要注意」（按 key 去重，落盘在 daily/ignored.json）。 */
+  const ignored = await readIgnored(root)
   const attention = [...(Array.isArray(raw.workerAttention) ? raw.workerAttention : []),
     ...(Array.isArray(raw.attention) ? raw.attention : [])]
-    .map(row => normalizeItem(row, 'attention')).filter(Boolean).slice(0, MAX_ITEMS)
+    .map(row => normalizeItem(row, 'attention')).filter(Boolean)
+    .filter(item => !isIgnoredKey(ignored, item.key)).slice(0, MAX_ITEMS)
   const digest = Array.isArray(raw.digest)
     ? raw.digest
         .map((row) => {
@@ -472,7 +592,6 @@ export async function readBrief(root, date) {
     ...(typeof raw.digestRanAt === 'string' ? { digestRanAt: raw.digestRanAt } : {}),
     ...(isObject(raw.digestStats) ? {
       digestStats: {
-        mail: Number.isFinite(Number(raw.digestStats.mail)) ? Number(raw.digestStats.mail) : 0,
         web: Number.isFinite(Number(raw.digestStats.web)) ? Number(raw.digestStats.web) : 0,
         topics: Array.isArray(raw.digestStats.topics) ? raw.digestStats.topics.filter(topic => typeof topic === 'string').slice(0, 3).map(topic => clip(topic, 60)) : [],
       },
@@ -483,7 +602,7 @@ export async function readBrief(root, date) {
 }
 
 /**
- * 删掉超过保留期的产物（只碰 `daily/<日期>.json`，`today/` 不归它管）。
+ * 删掉超过保留期的 brief（只碰 `today/<日期>.json`；旧 `daily/<日期>.json` 只读保留）。
  * @param {string} root `$DSH_HOME`。
  * @param {number} retentionDays 保留天数。
  * @param {string} today 目标时区的今天。
@@ -493,7 +612,7 @@ export async function cleanupBriefs(root, retentionDays, today) {
   const { readdir, unlink } = await import('node:fs/promises')
   let names
   try {
-    names = await readdir(dailyDir(root))
+    names = await readdir(join(root, 'today'))
   } catch {
     return 0
   }
@@ -505,7 +624,7 @@ export async function cleanupBriefs(root, retentionDays, today) {
     const match = /^(\d{4}-\d{2}-\d{2})\.json$/.exec(name)
     if (match === null || match[1] >= floorDate) continue
     try {
-      await unlink(join(dailyDir(root), name))
+      await unlink(join(root, 'today', name))
       removed += 1
     } catch {
       /* 删不掉不是故障：下次再删。 */
@@ -536,7 +655,7 @@ export function minutesOf(clock) {
  * @param {(message: string) => void} [options.log] 普通日志。
  * @param {(message: string) => void} [options.warn] 告警日志。
  */
-export function createJob({ root, sources, search, worker, hasPersonalSources = () => true, origin = () => null, now = () => Date.now(), log = () => {}, warn = () => {} }) {
+export function createJob({ root, sources, search, worker, attentionWorker, origin = () => null, now = () => Date.now(), log = () => {}, warn = () => {} }) {
   let running = false
 
   const home = () => {
@@ -567,7 +686,9 @@ export function createJob({ root, sources, search, worker, hasPersonalSources = 
     digestRunning = true
     try {
       const { config } = await readConfig(dir)
-      if (config.digest.topics.length === 0 && !(worker && hasPersonalSources())) return { ok: false, skipped: 'no-topics' }
+      /* 没有兴趣主题也照常跑：worker 会用 Hacker News 热榜兜底（2026-12-18 起不再要求先连 Google）。
+         只有没接 worker 的搜索直连路径才需要主题。 */
+      if (config.digest.topics.length === 0 && !worker) return { ok: false, skipped: 'no-topics' }
       if (!worker && typeof search !== 'function') return { ok: false, skipped: 'search-unavailable' }
       const started = now()
       const date = localDate(started, config.timeZone)
@@ -589,11 +710,40 @@ export function createJob({ root, sources, search, worker, hasPersonalSources = 
           const day = 86_400_000
           const since = Number.isFinite(previous) && previous <= started
             ? Math.max(previous, started - 7 * day) : started - day
-          const result = await worker({ started, since, timeZone: config.timeZone, config: config.digest })
+          const seenNews = await readSeenNews(dir)
+          const result = await worker({ started, since, timeZone: config.timeZone, config: config.digest, seenNews })
           const digestRanAt = new Date(started).toISOString()
+          const rawNews = Array.isArray(result.news) ? result.news : []
+          const newsCards = await filterSeenNews(dir, rawNews)
+          const newsCount = await writeSection(dir, date, 'news', newsCards, digestRanAt)
+          /* 7 天去重会悄悄少卡（2026-12-18：主编交 7 条、页面 6 条）：把少掉的数量写进 warnings，页面上看得见。 */
+          const workerWarnings = Array.isArray(result.warnings) ? [...result.warnings] : []
+          const droppedNews = rawNews.length - newsCards.length
+          if (droppedNews > 0) workerWarnings.push({ source: '每日新闻', reason: droppedNews + ' 条 7 天内已推过，已跳过' })
+          const learnCount = await writeSection(dir, date, 'learn', result.learn ?? [], digestRanAt)
+          const diaryDate = localDate(started - 86_400_000, config.timeZone)
+          if (typeof result.diary === 'string' && result.diary.trim() !== '') {
+            /* 先把日记写进 daily（权威）；mempalace 只做 best-effort 镜像。 */
+            try {
+              const { writeDiary } = await import('./diary.js')
+              await writeDiary(dir, { date: diaryDate, text: result.diary.trim(), at: digestRanAt })
+            } catch (error) {
+              warn('日记写 daily 失败：' + String(error?.message ?? error))
+            }
+            try {
+              const { callComponent } = await import('../_shared/ipc.mjs')
+              await callComponent({
+                home: dir, name: 'mempalace', path: '/diary/write',
+                body: { agent_name: 'daily', date: diaryDate, entry: result.diary.trim() },
+              })
+            } catch (error) {
+              warn('mempalace 日记镜像失败（daily 已写）：' + String(error?.message ?? error))
+            }
+          }
           const brief = await updateBrief(dir, date, existing => {
             const items = new Map(result.attention.map(item => [item.key, item]))
             let retainedMail = 0
+            /* 旧记录里的 Gmail 注意项只读保留，给已生成的日子继续显示；新管线不再产生这类条目。 */
             for (const item of existing.workerAttention ?? []) {
               if (item.source?.type === 'gmail' && !items.has(item.key) && retainedMail < 8) {
                 items.set(item.key, item)
@@ -601,21 +751,22 @@ export function createJob({ root, sources, search, worker, hasPersonalSources = 
               }
             }
             return {
-              workerAttention: [...items.values()], workerWarnings: result.warnings,
+              workerAttention: [...items.values()], workerWarnings,
               digest: result.digest, digestRanAt, digestStats: result.stats ?? null,
             }
           })
           /* 空推荐写一条可追溯的事实，别让 lastError=null 把「0 条」伪装成成功。 */
           const emptyReason = result.digest.length === 0
-            ? '空结果：搜索 ' + (result.stats?.web ?? 0) + ' 条、邮件 ' + (result.stats?.mail ?? 0) + ' 条（本次没有生成推荐）'
+            ? '空结果：搜索 ' + (result.stats?.web ?? 0) + ' 条（本次没有生成推荐）'
+              + (newsCount > 0 ? '；每日新闻 ' + newsCount + ' 张已生成' : '')
             : null
           await writeJsonAtomic(digestStatePath(dir), {
             attemptDate: date, lastDigestAt: digestRanAt, lastError: emptyReason, paused: false,
-            consecutiveFailures: 0, warnings: result.warnings,
+            consecutiveFailures: 0, warnings: workerWarnings,
             ...(emptyReason === null ? {} : { emptyReason }),
             lastCompleteAt: result.complete ? digestRanAt : state.lastCompleteAt ?? null,
           })
-          return { ok: true, brief }
+          return { ok: true, brief, sections: { news: newsCount, learn: learnCount } }
         }
         const cards = new Map()
         const searchWarnings = []
@@ -682,22 +833,64 @@ export function createJob({ root, sources, search, worker, hasPersonalSources = 
     const startedAt = now()
     try {
       const state = await readState(dir)
+      /* Companion mode: the work attention sources are not read at all. The
+         daily briefing worker (public search) is a separate path and keeps
+         running. */
       const types = SOURCE_TYPES.filter((type) => config.attention.sources[type] !== false)
       const collected = await sources.collect({
         root: dir,
         types,
-        repoRoot: config.paths.repoRoot,
         timeZone: config.timeZone,
         now: startedAt,
         origin: origin(),
       })
+      /* 2026-12-18：需要注意改由 agent 挑。候选还是这次只读扫描 + 待办库；
+         agent 不可用/失败时退回规则扫描（collected.items），并在 warnings 里说明。 */
+      let attention = collected.items
+      let scanWarnings = [...collected.warnings]
+      if (typeof attentionWorker === 'function') {
+        try {
+          const reviewed = await attentionWorker({
+            collected, config: config.attention, timeZone: config.timeZone, now: startedAt, trigger, types,
+          })
+          if (reviewed !== null && reviewed !== undefined && Array.isArray(reviewed.attention)) {
+            attention = reviewed.attention
+            if (Array.isArray(reviewed.warnings)) scanWarnings = [...scanWarnings, ...reviewed.warnings]
+          } else {
+            scanWarnings.push({ source: '需要注意 agent', reason: '本轮不可用，沿用规则扫描' })
+          }
+        } catch (error) {
+          scanWarnings.push({ source: '需要注意 agent', reason: '本轮没跑成，沿用规则扫描：' + clip(String(error?.message ?? error), 120) })
+        }
+      }
       const today = localDate(startedAt, config.timeZone)
+      /* 第 3 步的 inbox 来源：工作域里值得副手看的四路；todo 已在工作看板，不重复灌 inbox。 */
+      try {
+        const { enqueueInbox } = await import('./inbox.js')
+        const watchSources = new Set(['tickets', 'proposals', 'schedules', 'goals'])
+        await enqueueInbox(dir, {
+          date: today,
+          items: collected.items
+            .filter(item => watchSources.has(item.source?.type))
+            .map(item => ({
+              source: item.source.type,
+              ref: String(item.key ?? '').slice(0, 300),
+              at: new Date(startedAt).toISOString(),
+              title: String(item.title ?? '').slice(0, 200),
+              text: String(item.why ?? '').slice(0, 600),
+              meta: { kind: item.kind ?? '', severity: item.severity ?? '', evidence: item.evidence ?? '', due: item.due ?? '' },
+            }))
+            .filter(item => item.ref !== ''),
+        })
+      } catch (error) {
+        warn('工作源写 inbox 失败：' + String(error?.message ?? error))
+      }
       const brief = await updateBrief(dir, today, {
         ranAt: new Date(startedAt).toISOString(),
         durationMs: now() - startedAt,
         trigger,
-        attention: collected.items.slice(0, MAX_ITEMS),
-        warnings: collected.warnings.slice(0, 12),
+        attention: attention.slice(0, MAX_ITEMS),
+        warnings: scanWarnings.slice(0, 12),
         error: null,
       })
       await cleanupBriefs(dir, config.retentionDays, today)

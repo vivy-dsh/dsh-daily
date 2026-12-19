@@ -29,10 +29,19 @@ import {
 
 /** 工具动作（冻结；新增动作要先改 `docs/daily-work-board.md`）。 */
 export const BOARD_ACTIONS = [
-  'list', 'read', 'goal_create',
+  'list', 'read', 'focus', 'goal_create',
   'card_add', 'card_update', 'card_move', 'card_remove',
   'column_add', 'column_rename', 'column_remove',
 ]
+
+/** 待办字段的取值（与 `dsh-assistant/todo/domain.js` 的冻结词表一致；看板不另造一套）。 */
+const LANES = ['attention', 'approval', 'agent']
+const PRIORITIES = ['high', 'normal', 'low']
+const TODO_STATUSES = ['open', 'doing', 'done']
+
+/** 一次 `focus` 里每组最多几条：给模型的是「先看这些」，不是第二个看板。 */
+const FOCUS_LIMIT = 8
+const STALE_DAYS = 14
 
 /** `goal_create` 的上限：与目标引擎（契约 §5）同一套，早拒比服务端拒更好读。 */
 const MAX_GOAL_STATEMENT = 2000
@@ -106,8 +115,10 @@ function columnIdOfItem(item, columns) {
 /**
  * 一块看板的条目：`persistent` 列读持久化，其余列读待办（按 `column` 归位）。
  *
- * 统一投影成 `{id, title, note, kind, status, column?}`——页面与旧调用方只认这一种形状，
- * 不必知道背后是两份库。`column` 为空表示还没归位（页面按 kind 落到默认列）。
+ * 统一投影成 `{id, title, note, kind, status, column?, lane?, priority?, dueAt?, updatedAt?, version?}`——
+ * 页面与工具只认这一种形状，不必知道背后是两份库。`column` 为空表示还没归位（按 kind 落到默认列）。
+ * 待办额外带 `lane / priority / dueAt / updatedAt / version`：没有这些，「读一块看板」就只剩标题，
+ * agent 无法判断轻重缓急，也没法带着版本去改。
  * @param {object|undefined} todo `assistantTodo`。
  * @param {object|undefined} persist `assistantPersist`。
  * @param {string} goalId `goal_…`。
@@ -125,7 +136,21 @@ export async function readBoardItems(todo, persist, goalId) {
         note: typeof record.note === 'string' ? record.note : '',
         kind: 'todo',
         status: record.status,
+        lane: typeof record.lane === 'string' ? record.lane : 'agent',
+        priority: typeof record.priority === 'string' ? record.priority : 'normal',
         ...(record.column === undefined ? {} : { column: record.column }),
+        ...(record.dueAt === undefined ? {} : { dueAt: record.dueAt }),
+        ...(record.updatedAt === undefined ? {} : { updatedAt: record.updatedAt }),
+        ...(Number.isInteger(record.version) ? { version: record.version } : {}),
+        ...(Array.isArray(record.subtasks) && record.subtasks.length > 0
+          ? {
+            subtasks: record.subtasks,
+            subtaskProgress: {
+              done: record.subtasks.filter(item => item.done === true).length,
+              total: record.subtasks.length,
+            },
+          }
+          : {}),
       })
     }
   }
@@ -133,10 +158,124 @@ export async function readBoardItems(todo, persist, goalId) {
     const listed = await persist.list({ domain: 'work', goalId })
     if (listed?.ok !== true) return listed ?? failure('dependency_missing', '持久化服务没有给结果')
     for (const record of listed.items) {
-      items.push({ id: record.id, title: record.title, note: '', kind: 'persist', status: record.status })
+      items.push({
+        id: record.id,
+        title: record.title,
+        note: '',
+        kind: 'persist',
+        status: record.status,
+        ...(record.updatedAt === undefined ? {} : { updatedAt: record.updatedAt }),
+        ...(Number.isInteger(record.version) ? { version: record.version } : {}),
+      })
     }
   }
   return success({ items })
+}
+
+/** 词表内取值；undefined 走 `fallback`，其他值明确拒绝，不静默改写成默认。 */
+function choice(value, label, allowed, fallback) {
+  if (value === undefined) return fallback
+  if (typeof value !== 'string' || !allowed.includes(value)) {
+    throw new BoardCommandError(`${label}必须是 ${allowed.join(' / ')}`)
+  }
+  return value
+}
+
+/** 到期时刻：`null` 是清空，其他交给待办服务校验（必须带偏移）。 */
+function dueOf(value) {
+  if (value === undefined || value === null) return value
+  if (typeof value !== 'string' || value.trim() === '') {
+    throw new BoardCommandError('dueAt 要写成带显式偏移的 ISO 时刻，或传 null 清空')
+  }
+  return value.trim()
+}
+
+/** 优先级排序权重：high 在前。 */
+function priorityWeight(priority) {
+  return priority === 'high' ? 0 : priority === 'low' ? 2 : 1
+}
+
+/** 到期时刻：没有排期的排在有排期之后；坏值也当没有。 */
+function dueWeight(dueAt) {
+  const ms = typeof dueAt === 'string' ? Date.parse(dueAt) : Number.NaN
+  return Number.isFinite(ms) ? ms : Number.POSITIVE_INFINITY
+}
+
+/** 最近更新时刻：坏值当「很久以前」，让它更早被看见而不是消失。 */
+function updatedWeight(updatedAt) {
+  const ms = typeof updatedAt === 'string' ? Date.parse(updatedAt) : Number.NaN
+  return Number.isFinite(ms) ? ms : 0
+}
+
+/** 给模型的卡片摘要：标题、状态、档位、优先级、到期与备注节选，不带内部字段。 */
+function focusCard(item) {
+  const note = typeof item.note === 'string' ? item.note.trim().replace(/\s+/g, ' ') : ''
+  return {
+    id: item.id,
+    title: item.title,
+    kind: item.kind,
+    status: item.status,
+    ...(item.column === undefined ? {} : { column: item.column }),
+    ...(item.lane === undefined ? {} : { lane: item.lane }),
+    ...(item.priority === undefined ? {} : { priority: item.priority }),
+    ...(item.dueAt === undefined ? {} : { dueAt: item.dueAt }),
+    ...(item.updatedAt === undefined ? {} : { updatedAt: item.updatedAt }),
+    ...(note === '' ? {} : { note: note.slice(0, 240) }),
+  }
+}
+
+/**
+ * 项目经理视图（纯函数）：把一块看板的条目分成「需要你」「agent 可推进」「放久了」三组。
+ *
+ * 这是给主会话的表情：一次 `read` 可能回一百多条，模型没有余量逐条判断轻重缓急；
+ * 先看这几条，再决定把哪几条的 `lane` 调成 attention / approval。分组只读，不写盘。
+ * @param {object[]} items `readBoardItems` 的条目。
+ * @param {{now?: number, limit?: number}} [options]
+ * @returns {object} `{generatedAt, counts, needsYou, agentNext, stale, dueSoon}`
+ */
+export function focusOf(items, options = {}) {
+  const now = Number.isFinite(options.now) ? options.now : Date.now()
+  const limit = Number.isInteger(options.limit) && options.limit > 0 ? options.limit : FOCUS_LIMIT
+  const rows = Array.isArray(items) ? items : []
+  const open = rows.filter((item) => item.kind !== 'persist' && (item.status === 'open' || item.status === 'doing'))
+  const counts = {
+    open: open.filter((item) => item.status === 'open').length,
+    doing: open.filter((item) => item.status === 'doing').length,
+    attention: open.filter((item) => item.lane === 'attention').length,
+    approval: open.filter((item) => item.lane === 'approval').length,
+    agent: open.filter((item) => item.lane === 'agent').length,
+    high: open.filter((item) => item.priority === 'high').length,
+    overdue: open.filter((item) => Number.isFinite(Date.parse(item.dueAt ?? '')) && Date.parse(item.dueAt) < now).length,
+    persist: rows.filter((item) => item.kind === 'persist' && item.status === 'active').length,
+  }
+  const rank = (left, right) => {
+    const byPriority = priorityWeight(left.priority) - priorityWeight(right.priority)
+    if (byPriority !== 0) return byPriority
+    const byDue = dueWeight(left.dueAt) - dueWeight(right.dueAt)
+    if (byDue !== 0) return byDue
+    return updatedWeight(left.updatedAt) - updatedWeight(right.updatedAt)
+  }
+  const needsYou = open
+    .filter((item) => item.lane === 'attention' || item.lane === 'approval')
+    .sort(rank)
+    .slice(0, limit)
+    .map(focusCard)
+  const agentNext = open
+    .filter((item) => item.lane === 'agent')
+    .sort((left, right) => (left.status === 'doing' ? 0 : 1) - (right.status === 'doing' ? 0 : 1) || rank(left, right))
+    .slice(0, limit)
+    .map(focusCard)
+  const stale = open
+    .filter((item) => updatedWeight(item.updatedAt) < now - STALE_DAYS * 24 * 60 * 60 * 1000)
+    .sort((left, right) => updatedWeight(left.updatedAt) - updatedWeight(right.updatedAt))
+    .slice(0, limit)
+    .map(focusCard)
+  const dueSoon = open
+    .filter((item) => Number.isFinite(Date.parse(item.dueAt ?? '')) && Date.parse(item.dueAt) - now <= 48 * 60 * 60 * 1000)
+    .sort((left, right) => dueWeight(left.dueAt) - dueWeight(right.dueAt))
+    .slice(0, limit)
+    .map(focusCard)
+  return { generatedAt: new Date(now).toISOString(), counts, needsYou, agentNext, stale, dueSoon }
 }
 
 /**
@@ -144,11 +283,14 @@ export async function readBoardItems(todo, persist, goalId) {
  *
  * 这一层只做「列解析 + 校验 + 映射」；并发、版本与落盘都在 `assistantTodo` 里。
  * 新卡默认 `lane: 'agent'`——看板上的一张卡不等于一条要主人办的事；要进 Today 得显式给 attention。
+ *
+ * 2026-12-12：`card_add / card_update` 收 `lane / priority / dueAt`，`card_move` 可带 `status`。
+ * 没有这三个字段，agent 读到的看板就只剩标题，无法做「谁该被提醒、今天推进什么」的判断。
  * @param {object[]} columns 已读的列（用来把分区标题解析成 id）。
  * @param {{todo: object, goalId: string, args: object}} options
  * @returns {Promise<object>} 冻结服务结果；成功时带 `focus`。
  */
-export async function applyCardCommand(columns, { todo, goalId, args }) {
+export async function applyCardCommand(columns, { todo, persist, goalId, args }) {
   if (todo === undefined || todo === null || typeof todo.upsert !== 'function') {
     return failure('dependency_missing', '待办服务未就绪：看板只存列，卡片活在待办库里')
   }
@@ -161,8 +303,27 @@ export async function applyCardCommand(columns, { todo, goalId, args }) {
         if (column === undefined) throw new BoardCommandError('card_add 要指定已有的分区（id 或标题）')
         const title = text(args?.title, '卡片标题', MAX_CARD_TITLE, { required: true })
         const note = text(args?.note, '卡片备注', MAX_CARD_NOTE) ?? ''
+        const lane = choice(args?.lane, 'lane', LANES, 'agent')
+        const priority = choice(args?.priority, 'priority', PRIORITIES, 'normal')
+        const dueAt = dueOf(args?.dueAt)
+        if (args?.subtasks !== undefined && column.kind === 'persistent') {
+          throw new BoardCommandError('持久化卡不能带子待办；子待办只属于待办卡')
+        }
+        /* 持久化列 = 持久化库：卡片加进来就建一条 persist（方案 2），不再往待办库里塞一张哑卡。 */
+        if (column.kind === 'persistent') {
+          if (persist === undefined || persist === null || typeof persist.upsert !== 'function') {
+            throw new BoardCommandError('持久化服务未就绪，不能往「持久化」列加卡')
+          }
+          const instruction = note === '' ? '到点检查：' + title : note
+          const created = await persist.upsert({ domain: 'work', goalId, title, instruction })
+          return created?.ok === true
+            ? { ...created, focus: { columnId: column.id, cardId: created.item?.id } }
+            : created
+        }
         const result = await todo.upsert({
-          domain: 'work', goalId, title, note, column: column.id, lane: 'agent', source: { kind: 'agent' },
+          domain: 'work', goalId, title, note, column: column.id, lane, priority, source: { kind: 'agent' },
+          ...(dueAt === undefined || dueAt === null ? {} : { dueAt }),
+          ...(args?.subtasks === undefined ? {} : { subtasks: args.subtasks }),
         })
         return result?.ok === true
           ? { ...result, focus: { columnId: column.id, cardId: result.item?.id } }
@@ -170,21 +331,38 @@ export async function applyCardCommand(columns, { todo, goalId, args }) {
       }
       case 'card_update': {
         if (cardId === '') throw new BoardCommandError('card_update 要指定 cardId')
-        if (args?.title === undefined && args?.note === undefined) {
-          throw new BoardCommandError('card_update 至少要给新的 title 或 note')
+        if (args?.title === undefined && args?.note === undefined && args?.lane === undefined
+          && args?.priority === undefined && args?.dueAt === undefined && args?.subtasks === undefined) {
+          throw new BoardCommandError('card_update 至少要给 title / note / lane / priority / dueAt / subtasks 之一')
         }
         const patch = { id: cardId }
         const title = text(args?.title, '卡片标题', MAX_CARD_TITLE)
         const note = text(args?.note, '卡片备注', MAX_CARD_NOTE)
         if (title !== undefined) patch.title = title
         if (note !== undefined) patch.note = note
+        const lane = choice(args?.lane, 'lane', LANES, undefined)
+        if (lane !== undefined) patch.lane = lane
+        const priority = choice(args?.priority, 'priority', PRIORITIES, undefined)
+        if (priority !== undefined) patch.priority = priority
+        const dueAt = dueOf(args?.dueAt)
+        if (dueAt !== undefined) patch.dueAt = dueAt
+        if (args?.subtasks !== undefined) patch.subtasks = args.subtasks
         return todo.upsert(patch)
       }
       case 'card_move': {
         if (cardId === '') throw new BoardCommandError('card_move 要指定 cardId')
-        if (column === undefined) throw new BoardCommandError('card_move 要指定目标分区（id 或标题）')
-        const result = await todo.move({ id: cardId, column: column.id })
-        return result?.ok === true ? { ...result, focus: { columnId: column.id, cardId } } : result
+        const status = choice(args?.status, 'status', TODO_STATUSES, undefined)
+        if (column === undefined && status === undefined) {
+          throw new BoardCommandError('card_move 要指定目标分区（id 或标题）或 status')
+        }
+        const result = await todo.move({
+          id: cardId,
+          ...(column === undefined ? {} : { column: column.id }),
+          ...(status === undefined ? {} : { status }),
+        })
+        return result?.ok === true
+          ? { ...result, focus: { ...(column === undefined ? {} : { columnId: column.id }), cardId } }
+          : result
       }
       case 'card_remove': {
         if (cardId === '') throw new BoardCommandError('card_remove 要指定 cardId')
@@ -404,7 +582,7 @@ export async function createGoal(work, args) {
 function boardTool(root, allowed, ctx) {
   return {
     name: 'daily_board',
-    description: '管理「日常 → 工作」页的工作看板。看板只存布局（分区与顺序），卡片活在个人助手的待办库里（2026-12-11 起）：list 列出目标与各看板概况；read 读一块看板（列 + 条目）；goal_create 新建目标（原话 + 成功条件，返回 goalId，不需要 goalId）；card_add / card_update / card_move / card_remove 增改移删卡片（写待办库，新卡默认 agent 档——不打扰主人，要进「需要注意」得另用 assistant_todo 给 attention）；column_add / column_rename / column_remove 增改删分区。column 可以写分区 id 或分区标题（如「进行中」）。删分区前会先查待办库：列里还有内容就拒绝。改完要让用户刷新工作页才看得到。',
+    description: '管理「日常 → 工作」页的工作看板。看板只存布局（分区与顺序），卡片活在个人助手的待办库里（2026-12-11 起）：list 列出目标与各看板概况；read 读一块看板（列 + 条目的 lane / priority / dueAt / version）；focus 是项目经理视图——把一块看板的条目分成「需要你（attention/approval）」「agent 可推进」「放久了」「48 小时内到期」四组并给计数，读完再决定调哪几条的 lane；goal_create 新建目标（原话 + 成功条件，返回 goalId，不需要 goalId）；card_add / card_update / card_move / card_remove 增改移删卡片（写待办库；card_add/update 可给 lane / priority / dueAt / subtasks，card_move 可给 status）；column_add / column_rename / column_remove 增改删分区。lane：attention（要主人看，进 Today）/ approval（要主人拍板，进 Today）/ agent（agent 自己办，不打扰主人）。priority：high / normal / low。column 可以写分区 id 或分区标题（如「进行中」）。删分区前会先查待办库：列里还有内容就拒绝。改完要让用户刷新工作页才看得到。',
     parameters: {
       type: 'object',
       additionalProperties: false,
@@ -413,9 +591,26 @@ function boardTool(root, allowed, ctx) {
         action: { type: 'string', enum: BOARD_ACTIONS, description: '要做的动作。' },
         goalId: { type: 'string', maxLength: 64, description: '目标 ID（goal_…）；list / goal_create 之外的动作都要它。' },
         column: { type: 'string', maxLength: 64, description: '分区 id（col_…）或分区标题。' },
-        cardId: { type: 'string', maxLength: 64, description: '卡片 id（card_…）；card_update / card_move / card_remove 必填。' },
+        cardId: { type: 'string', maxLength: 64, description: '卡片 id（todo_…）；card_update / card_move / card_remove 必填。' },
         title: { type: 'string', maxLength: 200, description: '卡片或分区的标题。' },
         note: { type: 'string', maxLength: 1000, description: '卡片备注；card_add / card_update 可选。' },
+        lane: { type: 'string', enum: LANES, description: 'card_add / card_update：谁要看。attention 进 Today，approval 要主人拍板，agent 不打扰。' },
+        priority: { type: 'string', enum: PRIORITIES, description: 'card_add / card_update：优先级；决定 Today 与看板里的排序。' },
+        dueAt: { type: 'string', maxLength: 40, description: 'card_add / card_update：到期时刻（带 Z 或 ±hh:mm 的 ISO）；传 null 清空。' },
+        subtasks: {
+          type: 'array', maxItems: 50,
+          description: 'card_add / card_update：子待办 checklist（update 整组替换，null 清空）。不单独进 Today。',
+          items: {
+            type: 'object', additionalProperties: false, required: ['title'],
+            properties: {
+              id: { type: 'string', maxLength: 44 },
+              title: { type: 'string', maxLength: 200 },
+              note: { type: 'string', maxLength: 1000 },
+              done: { type: 'boolean' },
+            },
+          },
+        },
+        status: { type: 'string', enum: TODO_STATUSES, description: 'card_move：同时改状态（open / doing / done）；不给就只换列。' },
         position: { type: 'integer', minimum: 1, description: '插到第几个（从 1 开始）；省略就追加到末尾。' },
         statement: { type: 'string', maxLength: 2000, description: 'goal_create：目标原话，原样保存。' },
         successCriteria: {
@@ -438,6 +633,11 @@ function boardTool(root, allowed, ctx) {
       if (action === 'list') return await listBoards(value, resolveTodo(ctx), resolvePersist(ctx))
       const goalId = typeof args?.goalId === 'string' ? args.goalId.trim() : ''
       if (!BOARD_ID.test(goalId)) return failure('invalid_input', 'goalId 必须写成 goal_…（先 list 拿）')
+      if (action === 'focus') {
+        const items = await readBoardItems(resolveTodo(ctx), resolvePersist(ctx), goalId)
+        if (items.ok !== true) return items
+        return success({ goalId, ...focusOf(items.items) })
+      }
       if (action === 'read') {
         const read = await readBoard(value, goalId)
         if (read.ok !== true) return read
@@ -449,7 +649,7 @@ function boardTool(root, allowed, ctx) {
       if (typeof action === 'string' && action.startsWith('card_')) {
         const read = await readBoard(value, goalId)
         if (read.ok !== true) return read
-        return await applyCardCommand(read.board.columns, { todo: resolveTodo(ctx), goalId, args })
+        return await applyCardCommand(read.board.columns, { todo: resolveTodo(ctx), persist: resolvePersist(ctx), goalId, args })
       }
       /* 删分区：看板文件里的 cards 永远是空的，真正要先搬走的是待办库里的条目——
          不挡住就会让人以为「删了列，里面那几条也没了」。 */

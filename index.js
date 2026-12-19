@@ -32,10 +32,15 @@
  * @module dsh-daily
  */
 
-import { createJob, startDailyJob, localDate, readBrief, readConfig, writeConfig } from './job.js'
+import { addIgnored, createJob, startDailyJob, localDate, readBrief, readConfig, writeConfig } from './job.js'
+import { readInbox, removeInbox } from './inbox.js'
 import { runBriefingWorker } from './briefing-worker.js'
-import { createUserInsight, editUserInsight, readUserInsight } from './user-insight.js'
-import { bindUserInsightTool } from './user-insight-tool.js'
+import { createDailyAgentRunner } from './agent-briefing.js'
+import { fetchNewsPage } from './news-fetch.js'
+import { observeDesktop } from './desktop-source.js'
+import { observeConversation } from './conversation-source.js'
+import { listDiary, readDiary as readDailyDiary } from './diary.js'
+import { applyFactAction, readFacts, readFactsFeedback } from './facts.js'
 import { collect } from './sources.js'
 import { createBackgroundSearch } from './background-search.js'
 import { MAX_BODY_BYTES as BOARD_MAX_BODY_BYTES, readBoard, saveBoard } from './board.js'
@@ -259,6 +264,7 @@ function parseCards(text) {
     const card = { title: title.slice(0, MAX_TITLE) }
     if (body !== '') card.body = body.slice(0, MAX_BODY)
     if (nodes !== undefined) card.nodes = nodes
+    if (typeof row.url === 'string' && /^https?:\/\//i.test(row.url)) card.url = row.url.slice(0, 600)
     cards.push(card)
   }
   return cards
@@ -273,6 +279,77 @@ async function readCards(root, date) {
   const { join, basename } = await import('node:path')
   const text = await readSmall(join(root, TODAY_DIR, basename(date) + '.json'))
   return text === null ? [] : parseCards(text)
+}
+
+/**
+ * 读某一分区的卡（today/<date>.<channel>.json）。present 区分「文件在但 0 张」与「没跑过」。
+ * @returns {{present: boolean, cards: object[]}}
+ */
+async function readDiary(root, date) {
+  const exact = await readDailyDiary(root, date)
+  if (exact !== null) return exact
+  /* 晨间 digest 写的是「昨天」：今天还没有日记时按最近一篇展示。 */
+  const latest = await listDiary(root, 30)
+  return latest[0] ?? null
+}
+
+/** 昨天的用户对话（只取 user/message 正文，去重音/工具输出），供日报总结；读不到就空。 */
+export async function recentConversations(scope, started, timeZone) {
+  try {
+    const query = scope.get('sessionQuery')
+    if (!query || typeof query.listSessions !== 'function' || typeof query.readSession !== 'function') return []
+    const sessions = await query.listSessions()
+    const target = localDate(started - 86_400_000, timeZone)
+    const lines = []
+    for (const record of (Array.isArray(sessions) ? sessions : []).slice(0, 80)) {
+      /* sessionQuery 的 SessionRecord 是 { header, live, persisted }：id 在 header 里，
+         没有 lastActivityAt（那是会话控制器 summary 的字段）。不要再用 record.id。 */
+      const header = record?.header
+      const id = header?.id
+      if (typeof id !== 'string' || header?.origin === 'subagent') continue
+      let data
+      try { data = await query.readSession(id) } catch { continue }
+      const events = data?.events ?? []
+      for (const event of (Array.isArray(events) ? events : [])) {
+        if (event?.type !== 'user/message') continue
+        const stamp = Number(event?.time)
+        if (!Number.isFinite(stamp) || localDate(stamp, timeZone) !== target) continue
+        const body = event?.data ?? {}
+        /* 只留真人说的话：系统注入（runtime-context / time-context / skill-catalog /
+           agent-instructions）和审批回执也写成 user/message，混进来会污染日报。 */
+        const sourceKind = typeof body?.source?.kind === 'string' ? body.source.kind : ''
+        if (sourceKind !== '' && sourceKind !== 'user') continue
+        const candidates = [body.content, body.message?.content]
+        let text = ''
+        for (const content of candidates) {
+          if (Array.isArray(content)) {
+            text = content
+              .filter(block => block !== null && typeof block === 'object'
+                && (block.type === 'text' || block.kind === 'text') && typeof (block.text ?? block.content) === 'string')
+              .map(block => block.text ?? block.content).join('').trim()
+          } else if (typeof content === 'string') {
+            text = content.trim()
+          }
+          if (text !== '') break
+        }
+        if (text === '') continue
+        lines.push(text.slice(0, 400))
+        if (lines.length >= 80) break
+      }
+      if (lines.length >= 80) break
+    }
+    return lines
+  } catch {
+    return []
+  }
+}
+
+async function readSectionCards(root, date, channel) {
+  if (!DATE.test(date)) return { present: false, cards: [] }
+  const { join, basename } = await import('node:path')
+  const text = await readSmall(join(root, TODAY_DIR, basename(date) + '.' + channel + '.json'))
+  if (text === null) return { present: false, cards: [] }
+  return { present: true, cards: parseCards(text) }
 }
 
 /**
@@ -377,17 +454,37 @@ export function apply(ctx) {
     const server = scope.get('webServer')
     /* 作业只读六源、只写自己的两个目录；origin 用来向宿主自己问 person 工单。 */
     const search = createBackgroundSearch(scope)
+    const collectConversations = (started, timeZone) => recentConversations(scope, started, timeZone)
+    /* 固定管线：只在 agent 基础设施不可用时退回（抓取 → 抽正文 → 模型翻译 → 编辑 → 她的简报）。 */
+    const legacyWorker = async input => runBriefingWorker({
+      ...input, search,
+      /* 新闻正文优先复用宿主的网页抓取服务（代理、凭据与 URL 校验都留在 DSH 里）；
+         宿主抓不到（跨源跳转 apex→www 会被拒等）时 fetchNewsPage 会直连兜底一次。 */
+      fetchPage: (url, signal) => fetchNewsPage(url, signal, { web: scope.get('web') }),
+      conversations: await collectConversations(input.started, input.timeZone),
+      /* 旧 user-insight 已移除：只保留配置里的显式主题。 */
+      insight: () => null,
+      selection: scope.get('agentDefaultModel')?.currentSelection?.(),
+      stream: request => scope.get('llm').stream(request),
+    })
+    /* 2026-12-17 起：每日简报由 Superagent 主会话派出的子 agent 来跑；主编还可以再派
+       自己的子 agent（最多两层）。完成后 Subagent 的 settlement 消息自动回到主会话。 */
+    const dailyAgents = createDailyAgentRunner({
+      scope, root: home, logger,
+      conversations: collectConversations,
+      fallback: legacyWorker,
+    })
+    scope.effect?.(() => () => { void dailyAgents.dispose() }, 'daily: news agent preset')
+    const stopAgentCreated = scope.on?.('agent/created', ({ agent }) => dailyAgents.bindAgent(agent))
+    if (typeof stopAgentCreated === 'function') {
+      scope.effect?.(() => stopAgentCreated, 'daily: news agent publish tool')
+    }
     const job = createJob({
       root: () => home(),
       sources: { collect },
-      hasPersonalSources: () => typeof scope.get('googleBriefing')?.availability === 'function',
-      worker: input => runBriefingWorker({
-        ...input, search, google: scope.get('googleBriefing'),
-        /* 只读偏好投影的输入：有效洞察与被否定的观察（同一份文件）。 */
-        insight: () => readUserInsight(home()),
-        selection: scope.get('agentDefaultModel')?.currentSelection?.(),
-        stream: request => scope.get('llm').stream(request),
-      }),
+      worker: dailyAgents.worker,
+      /* 2026-12-18：需要注意 也改由 agent 挑（候选来自只读扫描 + 待办库）。 */
+      attentionWorker: dailyAgents.attentionWorker,
       origin: () => {
         try {
           return typeof server?.getOrigin === 'function' ? server.getOrigin() : null
@@ -398,39 +495,31 @@ export function apply(ctx) {
       log: (message) => logger.info(message),
       warn: (message) => logger.warn(message),
     })
-    const insight = createUserInsight({
-      root: () => home(), readConfig,
-      ready: () => scope.get('laputaOnboarding')?.ready?.() ?? true,
-      workspaces: () => scope.get('workspaceRegistry')?.list?.() ?? [],
-      google: () => scope.get('googleUserInsight'),
-      edit: (evidence, signal) => editUserInsight(evidence, signal,
-        scope.get('agentDefaultModel')?.currentSelection?.(), request => scope.get('llm').stream(request)),
-    })
-    let insightTool
-    scope.inject?.(['agents', 'orchestrator'], toolScope => {
-      toolScope.effect(() => {
-        const runtime = toolScope.get('orchestrator')
-        const registration = bindUserInsightTool({
-          ctx: toolScope, agents: toolScope.get('agents'), masterId: () => runtime.masterId,
-          async permitted() {
-            const root = home()
-            if (!root) return false
-            const { config } = await readConfig(root)
-            return config.enabled && config.userInsight.allowMainSession
-          },
-          async run(callerSignal) {
-            const result = await insight.tick({ manual: true, callerSignal })
-            return result.ok ? { ...result, observations: (await insight.status())?.items ?? [] } : result
-          },
-        })
-        insightTool = registration
-        return () => { if (insightTool === registration) insightTool = undefined; registration.dispose() }
-      }, 'daily: Superagent main insight tool')
-    })
     startDailyJob(ctx, { async tick() {
-      await Promise.all([job.tick(), insight.tick()])
+      const root = home()
+      await job.tick()
+      if (root) {
+        const now = Date.now()
+        let timeZone = 'Asia/Shanghai'
+        try {
+          const { config } = await readConfig(root)
+          timeZone = config.timeZone
+          await observeDesktop({ root, now, timeZone })
+        } catch (error) {
+          logger.warn('桌面观察入 inbox 失败：' + String(error?.message ?? error))
+        }
+        /* 2026-12-19：把最近的日记（昨天对话摘要）与昨天真人的对话摘录送进 inbox，
+           副手才有提炼用户偏好的素材（只搬素材，不调模型）。 */
+        try {
+          await observeConversation({
+            root, now, timeZone,
+            loadConversations: () => collectConversations(now, timeZone),
+          })
+        } catch (error) {
+          logger.warn('对话素材入 inbox 失败：' + String(error?.message ?? error))
+        }
+      }
     } })
-    scope.effect(() => () => insight.cancel(), 'daily: user insight cancellation')
 
     scope.effect(() => server.register({
       kind: 'prefix',
@@ -454,8 +543,11 @@ export function apply(ctx) {
             const date = String(url.searchParams.get('date') ?? '')
             if (!DATE.test(date)) return failure(res, 400, 'date 要写成 YYYY-MM-DD')
             /* 三个都在同一天目录里读，互不阻塞；没有内容就是空，不当成错误刷日志。 */
-            const [cards, html, history, brief, status] = await Promise.all([
+            const [cards, news, learn, diary, html, history, brief, status] = await Promise.all([
               readCards(root, date),
+              readSectionCards(root, date, 'news'),
+              readSectionCards(root, date, 'learn'),
+              readDiary(root, date),
               readToday(root, date),
               listHistory(root, date),
               readBrief(root, date),
@@ -469,7 +561,11 @@ export function apply(ctx) {
             const digest = lastDigest?.digestRanAt
               ? { digest: lastDigest.digest, digestRanAt: lastDigest.digestRanAt }
               : {}
-            send(res, 200, { ok: true, date, cards, html, history,
+            send(res, 200, {
+              ok: true, date, cards, news: news.cards, learn: learn.cards, diary,
+              channels: { brief: cards.length, news: news.cards.length, learn: learn.cards.length },
+              sections: { news: { present: news.present, count: news.cards.length }, learn: { present: learn.present, count: learn.cards.length } },
+              html, history,
               brief: brief || lastDigest || status.digest?.lastError
                 ? { ...brief, ...digest, digestError: status.digest?.attemptDate === date ? status.digest.lastError : null }
                 : null,
@@ -497,29 +593,73 @@ export function apply(ctx) {
             } catch (error) {
               return failure(res, 400, `配置不是合法 JSON：${error?.message ?? error}`)
             }
-            const saved = await insight.configure(() => writeConfig(root, parsed))
+            const saved = await writeConfig(root, parsed)
             if (!saved.ok) return send(res, 400, { ok: false, problems: saved.problems, config: saved.config })
             logger.info('个人助手配置已保存，下次扫描生效')
-            await insightTool?.refresh().catch(() => logger.warn('了解用户工具暂时无法更新'))
-            void insight.tick()
             send(res, 200, { ok: true, config: saved.config, problems: [] })
             return
           }
 
           if (url.pathname === `${API_PREFIX}/status` && req.method === 'GET') {
-            const [status, memory, userInsight] = await Promise.all([job.status(), memorySummary(root), insight.status()])
-            send(res, 200, { ok: true, status: { ...status, userInsight: {
-              ...userInsight, mainSessionToolVisible: insightTool?.visible() ?? false,
-            } }, memory })
+            const [status, memory] = await Promise.all([job.status(), memorySummary(root)])
+            send(res, 200, { ok: true, status, memory })
             return
           }
 
-          if (url.pathname === API_PREFIX + '/user-insight/dismiss' && req.method === 'POST') {
-            let id
-            try { id = JSON.parse(await readBody(req))?.id }
+          if (url.pathname === API_PREFIX + '/diary' && req.method === 'GET') {
+            const last = Number(url.searchParams.get('last') ?? 30)
+            const entries = await listDiary(root, Number.isFinite(last) ? last : 30)
+            send(res, 200, { ok: true, entries })
+            return
+          }
+
+          if (url.pathname === API_PREFIX + '/facts' && req.method === 'GET') {
+            const facts = await readFacts(root)
+            const feedback = await readFactsFeedback(root)
+            send(res, 200, { ok: true, facts, feedback })
+            return
+          }
+
+          if (url.pathname === API_PREFIX + '/facts' && req.method === 'POST') {
+            let body
+            try { body = JSON.parse(await readBody(req)) }
             catch { return failure(res, 400, '请求体不是合法 JSON') }
-            if (typeof id !== 'string' || !/^[a-f0-9]{64}$/.test(id)) return failure(res, 400, '无效的观察编号')
-            if (!await insight.dismiss(id)) return failure(res, 404, '观察已不存在')
+            let result
+            try { result = await applyFactAction(root, { action: body?.action, id: body?.id }) }
+            catch (error) { return failure(res, 400, String(error?.message ?? error)) }
+            if (result.ok !== true) return failure(res, 404, '事实已不存在')
+            return send(res, 200, result)
+          }
+
+          if (url.pathname === API_PREFIX + '/inbox' && req.method === 'GET') {
+            const date = String(url.searchParams.get('date') ?? '')
+            if (date !== '' && !DATE.test(date)) return failure(res, 400, 'date 要写成 YYYY-MM-DD')
+            const inbox = await readInbox(root, date === '' ? undefined : date)
+            send(res, 200, { ok: true, ...inbox })
+            return
+          }
+
+          if (url.pathname === API_PREFIX + '/inbox' && req.method === 'POST') {
+            let body
+            try { body = JSON.parse(await readBody(req)) }
+            catch { return failure(res, 400, '请求体不是合法 JSON') }
+            const date = String(body?.date ?? '')
+            if (!DATE.test(date)) return failure(res, 400, 'date 要写成 YYYY-MM-DD')
+            if (typeof body?.id !== 'string' && typeof body?.ref !== 'string') return failure(res, 400, '要指定 id 或 ref')
+            const removed = await removeInbox(root, {
+              date, id: body.id, ref: body.ref,
+              reason: typeof body.reason === 'string' ? body.reason : 'processed',
+            })
+            send(res, 200, { ok: true, ...removed })
+            return
+          }
+
+          if (url.pathname === API_PREFIX + '/ignore' && req.method === 'POST') {
+            let key
+            try { key = JSON.parse(await readBody(req))?.key }
+            catch { return failure(res, 400, '请求体不是合法 JSON') }
+            if (typeof key !== 'string' || key.trim() === '' || key.length > 160) return failure(res, 400, '无效的条目编号')
+            if (!await addIgnored(root, key)) return failure(res, 500, '忽略清单没写成')
             return send(res, 200, { ok: true })
           }
 
@@ -535,26 +675,30 @@ export function apply(ctx) {
               }
             }
             if (kind === 'digest') {
-              const result = await job.digest({ force: true })
-              if (!result.ok) {
-                const message = result.message ?? (result.skipped === 'no-topics' ? '请先连接 Google 或保存兴趣主题' : '暂时无法生成简报')
-                return send(res, 200, { ok: false, skipped: result.skipped, message })
+              /* 2026-12-17 起：手动点「生成简报」不再等 worker 跑完——一句话回「已派给 agent」，
+                 digest 在后台跑，完成后子 agent 的结算消息会自动回到主会话，由主会话告诉用户。 */
+              /* 没有兴趣主题也照常派给 agent：worker 会拉 Hacker News 热榜兜底，不再用
+                 no-topics 把无主题挡在门外（2026-12-18）。 */
+              const current = await job.status()
+              if (current.digest?.running === true) {
+                return send(res, 200, { ok: true, dispatched: true, running: true, message: '每日简报已经在生成中，完成后主会话会通知你。' })
               }
-              return send(res, 200, {
-                ok: true, digest: result.brief.digest.length,
-                attention: result.brief.workerAttention?.length ?? 0, warnings: result.brief.workerWarnings?.length ?? 0,
-              })
+              void job.digest({ force: true }).then((result) => {
+                if (result?.ok !== true) logger.warn('手动生成简报没跑成：' + String(result?.message ?? result?.skipped ?? '未知原因'))
+              }).catch((error) => logger.warn('手动生成简报失败：' + String(error?.message ?? error)))
+              return send(res, 200, { ok: true, dispatched: true, message: '已派给 agent，完成后主会话会通知你。' })
             }
             if (kind !== 'scan') return failure(res, 400, `不认识的 kind：${kind}`)
-            const result = await job.scan({ force: true, trigger: 'manual' })
-            if (result.ok !== true) return send(res, 200, { ok: false, skipped: result.skipped ?? 'unknown' })
-            send(res, 200, {
-              ok: true,
-              ranAt: result.brief.ranAt,
-              attention: result.brief.attention.length,
-              warnings: result.brief.warnings.length,
-            })
-            return
+            /* 2026-12-18 起：需要注意 也由 agent 挑，scan 可能要几十秒；手动「梳理一次」先回一句，
+               结果落盘后页面刷新能看到。 */
+            const scanStatus = await job.status()
+            if (scanStatus.running === true) {
+              return send(res, 200, { ok: true, dispatched: true, running: true, message: '上一轮梳理还在跑，稍等一会儿再点。' })
+            }
+            void job.scan({ force: true, trigger: 'manual' }).then((result) => {
+              if (result?.ok !== true) logger.warn('手动梳理没跑成：' + String(result?.skipped ?? '未知原因'))
+            }).catch((error) => logger.warn('手动梳理失败：' + String(error?.message ?? error)))
+            return send(res, 200, { ok: true, dispatched: true, message: '已派给 agent，整理好后会显示在「需要注意」。' })
           }
 
           if (url.pathname === `${API_PREFIX}/boards` && req.method === 'GET') {

@@ -11,7 +11,7 @@
  * 水彩画布与大表面的手绘边；换皮肤退回通用外观。设计与映射表见
  * `docs/daily-skin-alignment.md`。字标仍是小写 diva.。
  *
- * 只有界面：切换标签只活在组件 state 里。右栏不碰真正的邮件/日历/任务。
+ * 只有界面：切换标签只活在组件 state 里。右栏只读本插件的产物，不碰真正的任务。
  *
  * 左栏是接 Superagent 主会话的微信式聊天，手写 DOM；右栏的 Today 页
  * 由 genui `dsh-ui` spec 渲染：spec 数据在本文件上半部（`EMPTY_TODAY`），
@@ -104,6 +104,7 @@ const CHAT = {
   foldMore: (count) => '展开更早的 ' + count + ' 条',
   foldLess: '收起',
   fresh: '新的一段，从这句话开始。',
+  draftRestored: '上一条没发出去的话放回来了，接着写就行。',
   at: '在线',
   busy: '处理中',
   offline: '未接上',
@@ -495,9 +496,26 @@ const APP_CSS = `
 /* ── 工作页看板（Trello 式列 + 卡片）──────────────────────────────────────
    结构：目标切换条 → 看板头卡 → 横向滚动的列区。视觉只取 .dl 现有 token：
    暖纸列底、纯白卡片、细发丝线、软投影；列宽 230，窄容器 200。
-   拖拽是增强：卡片编辑器里另有「← 移列 / 移列 →」，键盘与触屏不依赖拖放。 */
+   拖拽是增强：卡片编辑器里另有「分区」下拉，键盘与触屏不依赖拖放。 */
 .dl .wk-head-wrap{display:block;min-width:0}
-.dl .wk-boards{display:flex;align-items:center;gap:6px;padding:8px 24px;overflow-x:auto;scrollbar-width:thin;background:var(--dl-paper);border-bottom:1px solid var(--dl-rule)}
+.dl .wk-boards{display:flex;align-items:center;gap:12px;padding:10px 24px;background:var(--dl-paper);border-bottom:1px solid var(--dl-rule)}
+/* 目标下拉：和 .wk-field select 同一套纸底细线，不在工具条里裸奔。
+   只有一个目标也照常显示；长名字截断，不把工具条撑爆。 */
+.dl .wk-goal-select{display:flex;align-items:center;gap:8px;min-width:0;max-width:min(420px,100%);font-size:11.5px;color:var(--dl-ink-2)}
+.dl .wk-goal-select > span{flex:none;letter-spacing:.04em}
+.dl .wk-goal-select select{
+  appearance:none;-webkit-appearance:none;
+  min-width:0;width:clamp(180px,28vw,360px);max-width:100%;
+  padding:6px 30px 6px 10px;
+  color:var(--dl-ink);background-color:var(--dl-paper);
+  background-image:linear-gradient(45deg,transparent 50%,var(--dl-ink-3) 50%),linear-gradient(135deg,var(--dl-ink-3) 50%,transparent 50%);
+  background-position:calc(100% - 14px) calc(50% - 2px),calc(100% - 9px) calc(50% - 2px);
+  background-size:5px 5px,5px 5px;background-repeat:no-repeat;
+  border:1px solid var(--dl-rule);border-radius:var(--dl-r-xs);
+  font:inherit;font-size:12.5px;line-height:1.4;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;cursor:pointer;
+}
+.dl .wk-goal-select select:hover{border-color:var(--dl-rule-strong)}
+.dl .wk-goal-select select:focus-visible{outline:2px solid var(--dl-accent-wash);outline-offset:1px;border-color:var(--dl-accent-line)}
 .dl .wk-board-tab{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:240px;padding:5px 11px;border:1px solid var(--dl-rule);border-radius:999px;background:var(--dl-paper);color:var(--dl-ink-2);font:inherit;font-size:12px;font-weight:550;white-space:nowrap;cursor:pointer}
 .dl .wk-board-tab:hover{background:var(--dl-paper-2);color:var(--dl-ink)}
 .dl .wk-board-tab[aria-selected="true"]{border-color:var(--dl-accent-line);background:var(--dl-accent-wash);color:var(--dl-accent-ink);font-weight:650}
@@ -507,17 +525,23 @@ const APP_CSS = `
 .dl .wk-tab-dot[data-tone="ok"]{background:var(--dl-ok)}
 .dl .wk-tab-dot[data-tone="warn"]{background:var(--dl-warn)}
 .dl .wk-tab-dot[data-tone="danger"]{background:var(--dl-danger)}
-.dl .wk-stack{max-width:none}
+.dl .wk-stack{max-width:none;height:100%;min-height:0;display:flex;flex-direction:column;gap:16px}
+.dl .wk-board-area{display:flex;flex:1;flex-direction:column;gap:8px;min-width:0;min-height:0}
+.dl .wk-board-area--cards{overflow-y:auto}
+.dl .wk-scroll-wrap{position:relative;display:flex;flex:1;min-width:0;min-height:0}
 .dl .wk-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 14px;background:var(--dl-paper);border:1px solid var(--dl-rule);border-radius:var(--dl-r-sm);box-shadow:var(--dl-shadow-sm)}
-.dl .wk-head-main{display:flex;flex:1;flex-direction:column;gap:6px;min-width:0}
-.dl .wk-title{margin:0;font-size:15px;line-height:1.5;font-weight:650;color:var(--dl-ink);overflow-wrap:anywhere}
-.dl .wk-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:12px;color:var(--dl-ink-2);font-variant-numeric:tabular-nums}
+.dl .wk-head-main{display:flex;flex:1 1 240px;flex-direction:column;gap:6px;min-width:0}
+.dl .wk-title{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin:0;font-size:14px;line-height:1.5;font-weight:650;color:var(--dl-ink);overflow-wrap:anywhere}
+.dl .wk-meta{display:flex;align-items:center;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--dl-ink-2);font-variant-numeric:tabular-nums}
+.dl .wk-sum{font-variant-numeric:tabular-nums}
+.dl .wk-sum--warn{color:var(--dl-warn);font-weight:600}
+.dl .wk-sum--danger{color:var(--dl-danger);font-weight:600}
 .dl .wk-head-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-.dl .wk-scroll{display:flex;align-items:flex-start;gap:12px;min-height:0;padding:2px 2px 10px;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:var(--dl-rule-strong) transparent}
-/* 窄面板里四列放不下：横向滚动，左右各给一枚把手，不指望浏览器显示细滚动条。 */
-.dl .wk-scroll::-webkit-scrollbar{height:10px}
-.dl .wk-scroll::-webkit-scrollbar-thumb{background:var(--dl-rule-strong);border-radius:99px;border:3px solid transparent;background-clip:padding-box}
-.dl .wk-scroll::-webkit-scrollbar-track{background:transparent}
+.dl .wk-scroll{display:flex;align-items:flex-start;gap:12px;min-height:0;height:100%;padding:2px 2px 8px;overflow-x:scroll;overflow-y:auto;overscroll-behavior-x:contain;scrollbar-width:thin;scrollbar-color:var(--dl-ink-3) var(--dl-paper-2);scrollbar-gutter:stable}
+/* 下方的横向滚动条常驻：轨道一直画出来，不靠浏览器悬浮时才出现。 */
+.dl .wk-scroll::-webkit-scrollbar{height:11px}
+.dl .wk-scroll::-webkit-scrollbar-thumb{background:var(--dl-ink-3);border-radius:99px;border:3px solid var(--dl-paper-2);background-clip:padding-box}
+.dl .wk-scroll::-webkit-scrollbar-track{background:var(--dl-paper-2);border-radius:99px}
 .dl .wk-board-area{display:flex;flex-direction:column;gap:8px;min-width:0}
 .dl .wk-scroll-wrap{position:relative;min-width:0}
 .dl .wk-scroll-btn{position:absolute;top:50%;transform:translateY(-50%);z-index:2;display:inline-flex;align-items:center;justify-content:center;width:26px;height:44px;border:1px solid var(--dl-rule-strong);border-radius:8px;background:var(--dl-paper);color:var(--dl-ink-2);box-shadow:var(--dl-shadow-sm);cursor:pointer}
@@ -525,7 +549,7 @@ const APP_CSS = `
 .dl .wk-scroll-btn--next{right:-6px}
 .dl .wk-scroll-btn:hover:not(:disabled){background:var(--dl-paper-pure);color:var(--dl-ink)}
 .dl .wk-scroll-btn:disabled{opacity:0;pointer-events:none}
-.dl .wk-foot{margin:0;font-size:12px;line-height:1.6;color:var(--dl-ink-2)}
+.dl .wk-foot{margin:0;font-size:11.5px;line-height:1.6;color:var(--dl-ink-2)}
 .dl .wk-col{flex:0 0 230px;display:flex;flex-direction:column;gap:8px;min-width:0;padding:10px;background:var(--dl-paper-2);border:1px solid var(--dl-rule);border-radius:var(--dl-r-sm)}
 .dl .wk-col.is-drop{border-color:var(--dl-accent-line);box-shadow:inset 0 0 0 2px var(--dl-accent-wash)}
 .dl .wk-col.is-skel{min-height:150px;border-style:dashed}
@@ -535,9 +559,9 @@ const APP_CSS = `
 .dl .wk-col-dot[data-kind="persistent"]{background:var(--dl-violet)}
 .dl .wk-col-dot[data-kind="done"]{background:var(--dl-ok)}
 .dl .wk-col-title-wrap{display:flex;flex:1;flex-direction:column;gap:1px;min-width:0}
-.dl .wk-col-title{flex:none;min-width:0;margin:0;font-size:13px;font-weight:650;line-height:1.4;color:var(--dl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dl .wk-col-title{flex:none;min-width:0;margin:0;font-size:12.5px;font-weight:650;line-height:1.4;color:var(--dl-ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dl .wk-col-sub{font-size:11px;line-height:1.35;color:var(--dl-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.dl .wk-col-count{flex:none;font-size:11.5px;color:var(--dl-ink-3);font-variant-numeric:tabular-nums}
+.dl .wk-col-count{flex:none;font-size:11px;color:var(--dl-ink-3);font-variant-numeric:tabular-nums}
 .dl .wk-col-actions{display:flex;flex:none;align-items:center;gap:2px}
 .dl .wk-col-edit-btn{appearance:none;border:0;border-radius:5px;padding:2px 3px;background:transparent;color:var(--dl-ink-3);font:inherit;font-size:11.5px;cursor:pointer}
 .dl .wk-col-edit-btn:hover:not(:disabled){background:var(--dl-paper-3);color:var(--dl-ink)}
@@ -545,16 +569,20 @@ const APP_CSS = `
 .dl .wk-col-input{flex:1;min-width:0;padding:4px 6px;color:var(--dl-ink);background:var(--dl-paper-pure);border:1px solid var(--dl-accent-line);border-radius:6px;font:inherit;font-size:13px;font-weight:650}
 .dl .wk-col-edit{display:flex;flex-direction:column;gap:6px;padding:8px;background:var(--dl-paper-pure);border:1px solid var(--dl-rule);border-radius:var(--dl-r-xs)}
 .dl .wk-cards{display:flex;flex-direction:column;gap:6px;min-width:0}
-.dl .wk-card{display:flex;flex-direction:column;gap:4px;min-width:0;padding:8px 9px;background:var(--dl-paper-pure);border:1px solid var(--dl-rule-soft);border-radius:var(--dl-r-xs);box-shadow:var(--dl-shadow-sm);cursor:grab;user-select:none}
+.dl .wk-card{display:flex;flex-direction:column;gap:3px;min-width:0;padding:7px 8px;background:var(--dl-paper-pure);border:1px solid var(--dl-rule-soft);border-radius:var(--dl-r-xs);box-shadow:var(--dl-shadow-sm);cursor:grab;user-select:none}
 .dl .wk-card:hover{border-color:var(--dl-rule-strong)}
 .dl .wk-card:focus-visible{outline:2px solid var(--dl-accent-line);outline-offset:1px}
 .dl .wk-card.is-dragging{opacity:.55}
 .dl .wk-card.is-editing{gap:7px;cursor:default;user-select:text}
-.dl .wk-card-title{font-size:13px;line-height:1.5;color:var(--dl-ink);overflow-wrap:anywhere}
-.dl .wk-card-note{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:12px;line-height:1.55;color:var(--dl-ink-2);overflow-wrap:anywhere}
+.dl .wk-card-title{font-size:12.5px;line-height:1.5;color:var(--dl-ink);overflow-wrap:anywhere}
+.dl .wk-card-badges{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.dl .wk-card-badge{font-size:11px;line-height:1.6;padding:0 6px}
+.dl .wk-card-note{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:11.5px;line-height:1.55;color:var(--dl-ink-2);overflow-wrap:anywhere}
 .dl .wk-field{display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11.5px;color:var(--dl-ink-2)}
-.dl .wk-field input,.dl .wk-field textarea{appearance:none;width:100%;padding:5px 7px;color:var(--dl-ink);background:var(--dl-paper);border:1px solid var(--dl-rule);border-radius:6px;font:inherit;font-size:12.5px;resize:vertical}
-.dl .wk-field input:focus,.dl .wk-field textarea:focus{outline:2px solid var(--dl-accent-wash);outline-offset:1px;border-color:var(--dl-accent-line)}
+.dl .wk-field-row{display:flex;flex-wrap:wrap;gap:6px}
+.dl .wk-field-row .wk-field{flex:1 1 62px}
+.dl .wk-field input,.dl .wk-field textarea,.dl .wk-field select{appearance:none;width:100%;padding:5px 7px;color:var(--dl-ink);background:var(--dl-paper);border:1px solid var(--dl-rule);border-radius:6px;font:inherit;font-size:12.5px;resize:vertical}
+.dl .wk-field input:focus,.dl .wk-field textarea:focus,.dl .wk-field select:focus{outline:2px solid var(--dl-accent-wash);outline-offset:1px;border-color:var(--dl-accent-line)}
 .dl .wk-edit-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .dl .wk-edit-secondary{margin-top:1px}
 .dl .wk-danger-text{color:var(--dl-danger)}
@@ -592,8 +620,14 @@ const APP_CSS = `
 .dl .wk-col--cards .wk-col-title{font-size:14px;white-space:normal;overflow:visible}
 .dl .wk-col--cards .wk-cards{gap:8px}
 .dl .wk-card--lg{padding:12px 14px;gap:5px;border-radius:var(--dl-r-sm)}
-.dl .wk-card--lg .wk-card-title{font-size:15px;font-weight:600;line-height:1.5}
-.dl .wk-card--lg .wk-card-note{-webkit-line-clamp:3;font-size:12.5px}
+.dl .wk-card--lg .wk-card-title{font-size:14px;font-weight:600;line-height:1.5}
+.dl .wk-card--lg .wk-card-note{-webkit-line-clamp:3;font-size:12px}
+/* 卡片编辑浮层：遮罩层里的独立卡，不再挤在 230px 的列里。 */
+.dl .wk-dialog-body{display:flex;flex-direction:column;gap:10px;min-height:0;padding:18px 20px 20px;overflow-y:auto}
+.dl .wk-card-editor{display:flex;flex-direction:column;gap:10px;min-width:0}
+.dl .wk-editor-sub{margin:0;font-size:12px;line-height:1.5;color:var(--dl-ink-2);overflow-wrap:anywhere}
+.dl .wk-edit-primary{padding-top:2px}
+.dl .wk-dialog-body .wk-field-row .wk-field{flex:1 1 120px}
 .dl .wk-col-toggle{display:inline-flex;align-items:center;justify-content:center;flex:none;width:20px;height:20px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--dl-ink-3);cursor:pointer}
 .dl .wk-col-toggle:hover{background:var(--dl-paper-3);color:var(--dl-ink)}
 .dl .wk-col-toggle:focus-visible{outline:2px solid var(--dl-accent-line);outline-offset:1px}
@@ -744,7 +778,8 @@ html[data-dsh-skin="diva"] .dl .chat,html[data-dsh-skin="diva"] .dl .ledger,html
 html[data-dsh-skin="diva"] .dl .msg:not(.msg--me) .bub{background:var(--dl-paper);box-shadow:0 0 0 1px var(--diva-rule-soft,rgba(120,86,62,.22));border-radius:15px 17px 14px 16px}
 html[data-dsh-skin="diva"] .dl dialog.claude-dialog{border-color:var(--diva-rule-soft,rgba(120,86,62,.22));border-radius:var(--diva-wobble-card,22px 26px 20px 25px);box-shadow:0 0 0 1px var(--diva-rule-soft,rgba(120,86,62,.22)),2px 3px 0 -1px var(--diva-lede,rgba(90,62,44,.16))}
 html[data-dsh-skin="diva"] .dl .panel,html[data-dsh-skin="diva"] .dl .history-banner{border-color:var(--diva-rule-soft,rgba(120,86,62,.22));border-radius:14px 16px 13px 15px;box-shadow:1px 2px 0 var(--diva-lede,rgba(90,62,44,.16))}
-html[data-dsh-skin="diva"] .dl .composer-box{background:var(--dl-paper);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,#ea5560) 22%,transparent);border-radius:22px;box-shadow:-8px 0 30px -10px rgb(255 149 56/.28),8px 3px 32px -10px rgb(255 92 138/.24),0 4px 16px -8px rgb(255 111 97/.18)}
+html[data-dsh-skin="diva"] .dl .composer-box{background:var(--dl-paper);border-color:color-mix(in srgb,var(--dsw-alias-brand-primary,#ea5560) 16%,transparent);border-radius:18px;box-shadow:var(--dl-shadow-sm)}
+html[data-dsh-skin="diva"] .dl .composer-box:focus-within{border-color:var(--focus-border);box-shadow:var(--focus-ring)}
 
 /* ── A厨：换下来那套纸墨赤陶面板的「风格」 ───────────────────────────────────
    配色由皮肤 token 给（画布、卡片、赤陶、发丝线都回到旧值）；这里只把排版
@@ -1029,10 +1064,37 @@ const SKIN_CSS = `
 }
 .dl .desk{
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, var(--dl-chat-ratio, 50%)) 7px minmax(0, 1fr);
   min-height: 0;
   height: 100%;
 }
+.dl .desk > .chat{ border-right: 0; }
+.dl .desk.is-resizing{ cursor: col-resize; user-select: none; }
+/* 左右分栏拉伸条：7px 的可拖区域，细线在中间；双击恢复 50/50。 */
+.dl .splitter{
+  position: relative;
+  z-index: 3;
+  min-width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+  background: var(--bg);
+  outline: none;
+}
+.dl .splitter::before{
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 3px;
+  width: 1px;
+  background: var(--border-soft);
+  content: "";
+}
+.dl .splitter:hover::before,.dl .splitter.is-active::before,.dl .splitter:focus-visible::before{
+  left: 2px;
+  width: 3px;
+  background: var(--accent);
+}
+.dl .splitter:focus-visible{ box-shadow: inset 0 0 0 1px var(--accent-line); }
 /* ── Shared Claude Controls ────────────────────────────────── */.dl .btn{
   display: inline-flex;
   align-items: center;
@@ -1484,6 +1546,52 @@ const SKIN_CSS = `
   font-size: var(--text-xs);
   text-align: left;
 }
+/* 她的简报两段：昨天的事 / 今天为什么盯这些 */
+.dl .brief-two{ padding: var(--space-3) var(--space-4); border-bottom: 1px solid var(--border-soft); display: grid; gap: 4px; }
+.dl .brief-two:last-of-type{ border-bottom: 0; }
+.dl .brief-two-title{ margin: 0; font-size: var(--text-xs); font-weight: 650; color: var(--muted); letter-spacing: .04em; }
+.dl .brief-two .row-why{ margin: 0; }
+.dl .brief-why-list{ margin: 0; padding-left: 1.1em; display: grid; gap: 2px; font-size: var(--text-sm); }
+.dl .brief-why-list b{ font-weight: 550; }
+/* 她的简报：只读的日记小作文，版心收窄、行距放大 */
+.dl .brief-essay{ display: block; max-width: 64ch; margin: 0 auto; padding: var(--space-5) var(--space-4) var(--space-6); color: var(--fg); font-size: 15px; line-height: 1.9; letter-spacing: .01em; }
+.dl .brief-essay > p{ margin: 0 0 var(--space-4); overflow-wrap: anywhere; }
+.dl .brief-essay > p:last-child{ margin-bottom: 0; }
+.dl .brief-essay-meta{ margin: 0 0 var(--space-3); color: var(--muted); font-size: var(--text-xs); letter-spacing: .06em; font-variant-numeric: tabular-nums; }
+.dl .brief-essay > p + p{ text-indent: 2em; }
+/* 每日新闻：完整文章卡（不是需要注意的行） */
+.dl .news-card{display:grid;gap:8px;padding:var(--space-4);background:var(--dl-paper);border:1px solid var(--dl-rule);border-radius:var(--dl-r-sm);box-shadow:var(--dl-shadow-sm)}
+.dl .news-card + .news-card{margin-top:10px}
+.dl .news-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:11.5px;color:var(--dl-ink-3)}
+.dl .news-card-src{color:var(--dl-accent-ink);text-decoration:none;font-weight:550}
+.dl .news-card-src:hover{text-decoration:underline;text-underline-offset:3px}
+.dl .news-card-title{margin:0;font-size:var(--text-h3,15px);line-height:1.5;font-weight:650;color:var(--dl-ink);overflow-wrap:anywhere}
+.dl .news-card-summary{margin:0;color:var(--dl-ink-2);font-size:var(--text-sm);line-height:1.65}
+.dl .news-card-spec{display:grid;gap:8px;min-width:0}
+.dl .news-card-foot{display:flex;justify-content:flex-end;border-top:1px solid var(--dl-rule-soft);padding-top:8px}
+.dl .news-card[data-rich="true"]{padding:0;background:transparent;border:0;box-shadow:none;display:grid;gap:6px}
+.dl .news-card[data-rich="true"] .news-card-foot{border-top:0;padding-top:2px}
+.dl .news-card[data-rich="true"] .dl-g-card{box-shadow:none}
+/* 看板卡：子待办进度与清单 */
+.dl .wk-card-progress{display:flex;align-items:center;gap:6px;font-size:11px;color:var(--dl-ink-3);font-variant-numeric:tabular-nums}
+.dl .wk-progress-track{display:inline-block;width:64px;height:4px;border-radius:99px;background:var(--dl-rule);overflow:hidden}
+.dl .wk-progress-fill{display:block;height:100%;border-radius:inherit;background:var(--dl-accent)}
+.dl .wk-subtasks{margin-top:2px;font-size:11.5px;color:var(--dl-ink-2)}
+.dl .wk-subtask-preview{list-style:none;margin:4px 0 0;padding:0;display:grid;gap:4px}
+.dl .wk-subtasks > summary{cursor:pointer;list-style:none;color:var(--dl-ink-3)}
+.dl .wk-subtasks > summary::-webkit-details-marker{display:none}
+.dl .wk-subtasks ul{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:5px}
+.dl .wk-subtask{display:grid;gap:2px;min-width:0}
+.dl .wk-subtask-check{display:flex;align-items:flex-start;gap:6px;min-width:0;cursor:pointer}
+.dl .wk-subtask-check input{flex:none;margin:2px 0 0;accent-color:var(--dl-accent)}
+.dl .wk-subtask-title{min-width:0;overflow-wrap:anywhere}
+.dl .wk-subtask.is-done .wk-subtask-title{text-decoration:line-through;color:var(--dl-ink-3)}
+.dl .wk-subtask-note{padding-left:20px;color:var(--dl-ink-3);font-size:11px;line-height:1.5}
+.dl .wk-subtasks-edit{display:grid;gap:8px;padding-top:4px;border-top:1px dashed var(--dl-rule)}
+.dl .wk-subtask-edit{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:6px;align-items:start}
+.dl .wk-subtask-note-edit{grid-column:2 / 4;min-width:0}
+.dl .wk-subtask-note-edit > summary{cursor:pointer;font-size:11.5px;color:var(--dl-ink-3)}
+.dl .wk-subtask-edit textarea{width:100%;min-height:38px;margin-top:4px}
 /* Composer + Quick Prompts */.dl .composer{
   padding: var(--space-3) var(--space-5) var(--space-4);
   background: var(--surface);
@@ -1494,6 +1602,14 @@ const SKIN_CSS = `
   margin-inline: auto;
   display: grid;
   gap: var(--space-2);
+}
+/* 草稿是找回来的，不是新写的：一行小字说清，别让人以为是自己打的。 */
+.dl .composer-note{
+  margin: 0;
+  padding: 0 4px;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.5;
 }
 .dl .quick-prompts{
   display: flex;
@@ -1523,12 +1639,16 @@ const SKIN_CSS = `
   display: flex;
   align-items: flex-end;
   gap: var(--space-2);
-  padding: 5px 5px 5px var(--space-3);
-  border-radius: var(--radius-md);
-  background: var(--bg);
-  border: 1px solid var(--border-soft);
-  box-shadow: 0 0 0 1px transparent;
-  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard);
+  padding: 8px 8px 8px 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--motion-fast) var(--ease-standard), box-shadow var(--motion-fast) var(--ease-standard), background-color var(--motion-fast) var(--ease-standard);
+}
+.dl .composer-box:hover{
+  border-color: var(--border-strong, var(--border));
+  box-shadow: var(--shadow-sm);
 }
 .dl .composer-box:focus-within{
   border-color: var(--focus-border);
@@ -1536,17 +1656,26 @@ const SKIN_CSS = `
 }
 .dl .composer-box textarea{
   flex: 1;
-  min-height: 22px;
-  max-height: 120px;
-  padding: 5px 2px;
+  min-height: 26px;
+  max-height: 132px;
+  padding: 7px 2px;
   border: 0;
   background: transparent;
   resize: none;
-  font-size: var(--text-sm);
-  line-height: 1.6;
+  font-size: var(--text-md, var(--text-sm));
+  line-height: 1.65;
+  letter-spacing: .01em;
 }
 .dl .composer-box textarea:focus{ outline: none; box-shadow: none; }
-.dl .composer-box textarea::placeholder{ color: var(--muted); }
+.dl .composer-box textarea::placeholder{ color: var(--muted); opacity: 1; }
+/* 发送键跟着输入条一起呼吸：尺寸/圆角/对齐与 textarea 同节奏，不改按钮类名与文字。 */
+.dl .composer-box .btn{
+  min-height: 34px;
+  padding: 0 var(--space-3);
+  border-radius: 12px;
+  align-self: flex-end;
+  margin-bottom: 1px;
+}
 /* ── Right Pane (50%): Assistant Ledger ────────────────────── */.dl .ledger{
   min-width: 0;
   min-height: 0;
@@ -1843,6 +1972,7 @@ const SKIN_CSS = `
 }
 /* ── Section Headers & Cards ───────────────────────────────── */.dl .sec-group{ display: grid; gap: var(--space-2); }
 .dl .sec{
+  position: relative;
   display: flex;
   align-items: baseline;
   gap: var(--space-2);
@@ -1860,6 +1990,43 @@ const SKIN_CSS = `
   font-variant-numeric: tabular-nums;
 }
 .dl .sec-end{ margin-left: auto; display: flex; align-items: center; gap: 4px; }
+/* 源告警徽章：小圆感叹号，明细只在点开后出现的浮层里（定位以 .sec 为锚，窄栏不横向溢出）。 */
+.dl .sec-warn{ display: inline-flex; align-items: center; }
+.dl .sec-warn-btn{
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: var(--warn-soft);
+  color: var(--warn-ink);
+  cursor: pointer;
+}
+.dl .sec-warn-btn:hover{ box-shadow: inset 0 0 0 1px var(--warn); }
+.dl .sec-warn-pop{
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: 20;
+  width: min(340px, 100%);
+  max-height: 60vh;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-pure);
+  box-shadow: var(--elev-raised);
+  color: var(--fg-2);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: normal;
+}
+.dl .sec-warn-title{ margin: 0 0 var(--space-2); color: var(--fg); font-weight: 600; }
+.dl .sec-warn-list{ display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.dl .sec-warn-list li{ overflow-wrap: anywhere; }
+.dl .sec-warn-source{ color: var(--fg); font-weight: 600; }
 .dl .tog-btn{
   display: inline-flex;
   align-items: center;
@@ -1911,7 +2078,7 @@ const SKIN_CSS = `
   font-family: var(--font-display);
   font-size: 18px;
   font-weight: 500;
-  line-height: 1.3;
+  line-height: 1.4;
   color: var(--fg);
 }
 .dl .row-why{
@@ -1990,6 +2157,33 @@ const SKIN_CSS = `
   white-space: nowrap;
 }
 .dl .crow-meta--strong{ color: var(--fg); font-weight: 600; }
+/* 她注意到的事实：独立于通用 .crow 的纵向行，标题可换行，不再套 20px 图标列。 */
+.dl .watch-list{ display: grid; min-width: 0; }
+.dl .watch-row{
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--border);
+}
+.dl .watch-row:first-child{ border-top: 0; }
+.dl .watch-head{ display: flex; align-items: flex-start; gap: var(--space-3); min-width: 0; }
+.dl .watch-head > .badge{ flex: none; margin-top: 1px; }
+.dl .watch-title{
+  min-width: 0;
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--font-body);
+  font-size: var(--text-sm);
+  font-weight: 500;
+  line-height: 1.55;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.dl .watch-source{ margin: 0; color: var(--muted); font-size: var(--text-xs); line-height: 1.5; overflow-wrap: anywhere; }
+.dl .watch-reason{ margin: 0; color: var(--fg); font-size: var(--text-sm); line-height: 1.6; overflow-wrap: anywhere; }
+.dl .watch-meta{ margin: 0; color: var(--muted); font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+
 /* Brief Card */.dl .brief-head{
   display: flex;
   flex-wrap: wrap;
@@ -2247,7 +2441,17 @@ const SKIN_CSS = `
 /* 那一排选择器：复用窄栏「对话 / 台账」的 segmented，只把两列换成三列，
    选中态从 aria-pressed 换成页签的 aria-selected（下面那条规则一起管）。
    同页的切换控件长一个样，不另造一套观感。 */
-.dl .segmented.about-switch{ grid-template-columns: repeat(3, auto); margin-top: var(--space-1); }
+.dl .segmented.about-switch{
+  /* 栏数跟 ABOUT_SECTIONS 走：不再写死 repeat(3)。列由内容撑开，
+     窄栏放不下时横向滚动，不折到第二行。 */
+  grid-template-columns: none;
+  grid-auto-flow: column;
+  grid-auto-columns: auto;
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: var(--space-1);
+}
+.dl .segmented.about-switch button{ white-space: nowrap; }
 .dl .segmented.about-switch button:hover{ color: var(--fg); }
 /* 一次只开一栏：三块同位置叠放，非当前块 hidden（切栏不重建组件、任务不重跑读取）。
    about-col 自带 display，母版把全局 [hidden] 收窄成 .dl[hidden]，这里自己让开。 */
@@ -2536,7 +2740,8 @@ body[data-ds-dark-theme] .dl .life-card.is-placeholder{
   padding: 0;
   border: 0;
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  /* 遮罩层里的纸面必须是不透明的：surface 是半透明层，会透出后面的看板。 */
+  background: var(--bg);
   color: var(--fg);
   box-shadow: 0 0 0 1px var(--border-soft), var(--elev-raised);
   overflow: hidden;
@@ -2923,6 +3128,7 @@ body[data-ds-dark-theme] .dl .life-card.is-placeholder{
 .dl .app-shell{ grid-template-rows: auto minmax(0, 1fr); }
 .dl .mobile-bar{ display: flex; }
 .dl .desk{ grid-template-columns: minmax(0, 1fr); }
+.dl .splitter{ display: none; }
 .dl .desk[data-mobile-pane="chat"] .ledger{ display: none; }
 .dl .desk[data-mobile-pane="ledger"] .chat{ display: none; }
 .dl .chat{ border-right: 0; }
@@ -2972,6 +3178,40 @@ const CSS = SKIN_CSS + APP_CSS;
 function useReact() {
   /* 工厂里拿到的那个 react；每个组件只用这里的，避免节外生枝。 */
   return React;
+}
+
+/* ── 开发者模式镜像（宿主状态由 dsh-superagent-reset 写在这里） ─────────────
+   其它客户端按 `<html data-diva-developer-mode="on|off">` 判断；属性缺失=关。
+   没有 documentElement 的纯函数/测试环境按开发者模式开处理，避免把测试里
+   的旧界面期待全部翻成陪伴态。 */
+const WORK_ATTENTION_TYPES = new Set(['todolist', 'tickets', 'proposals', 'schedules', 'todos', 'goals']);
+function developerModeOff() {
+  /* 2026-12-17 owner decision: this flag only keeps the project-instruction
+     guard; it no longer hides daily UI or work attention. */
+  return false;
+}
+function useDeveloperModeOff() {
+  const { useState, useEffect } = useReact();
+  const [off, setOff] = useState(developerModeOff());
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.documentElement) return undefined;
+    if (typeof MutationObserver === 'undefined') return undefined;
+    const read = () => setOff(developerModeOff());
+    const observer = new MutationObserver(read);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-diva-developer-mode'] });
+    read();
+    return () => observer.disconnect();
+  }, []);
+  return off;
+}
+function visibleTabsFor() {
+  return TABS;
+}
+function visibleAboutSectionsFor() {
+  return ABOUT_SECTIONS;
+}
+function isWorkAttention(item) {
+  return WORK_ATTENTION_TYPES.has(item?.source?.type);
 }
 
 /* ── W1 浮层两件：DailyDialog / Toast（+ 母版 `.segmented` 样式，无对应组件） ──
@@ -4078,7 +4318,15 @@ function isMainSession(id, row) {
 function mainSessionId(state) {
   if (!state || !Array.isArray(state.ids)) return undefined;
   const rows = state.byId || {};
-  return state.ids.find((id) => isMainSession(id, rows[id]));
+  /* 钉住的那条还在就用它：列表顺序跟着最近活动变，认主不该跟着抖。 */
+  const pinned = readMasterSession();
+  if (pinned !== null) {
+    if (state.ids.indexOf(pinned) !== -1) return pinned;
+    writeMasterSession(null); /* 被删 / 归档了，重新认一次 */
+  }
+  const found = state.ids.find((id) => isMainSession(id, rows[id]));
+  if (found !== undefined) writeMasterSession(found);
+  return found;
 }
 
 /* 订阅一个 ObservableSnapshot：subscribe/getSnapshot 必须绑在 source 上调用，
@@ -4665,12 +4913,12 @@ function splitThread(thread, fold) {
    存不进去（隐私模式、被禁用）就当没存过，不挡住聊天。 */
 const FOLD_KEY = 'dsh-daily/fold/';
 
-function foldStore() {
+function localStore() {
   try { return window.localStorage || null; } catch { return null; }
 }
 
 function readFold(sessionId) {
-  const store = foldStore();
+  const store = localStore();
   if (store === null) return null;
   try {
     const value = Number(store.getItem(FOLD_KEY + sessionId));
@@ -4679,12 +4927,85 @@ function readFold(sessionId) {
 }
 
 function writeFold(sessionId, seq) {
-  const store = foldStore();
+  const store = localStore();
   if (store === null) return;
   try {
     if (seq === null) store.removeItem(FOLD_KEY + sessionId);
     else store.setItem(FOLD_KEY + sessionId, String(seq));
   } catch { /* 存不下就当这次折叠只活在这个页面里。 */ }
+}
+
+/* 草稿跟着会话走：正在打的话不该因为切面板、刷新、宿主重启就没了。
+   发送成功才删；空串也删，免得删掉的字下次刷新又冒出来。 */
+const DRAFT_KEY = 'dsh-daily/draft/';
+/* 一段没发出去的话 20000 字够用了；再多也不该拿本地存储当草稿箱。 */
+const DRAFT_MAX = 20000;
+
+function draftKey(sessionId) {
+  return DRAFT_KEY + sessionId;
+}
+
+function readDraft(sessionId) {
+  if (typeof sessionId !== 'string' || sessionId === '') return '';
+  const store = localStore();
+  if (store === null) return '';
+  try {
+    const value = store.getItem(draftKey(sessionId));
+    return typeof value === 'string' ? value : '';
+  } catch { return ''; }
+}
+
+function writeDraft(sessionId, text) {
+  if (typeof sessionId !== 'string' || sessionId === '') return;
+  const store = localStore();
+  if (store === null) return;
+  try {
+    if (typeof text !== 'string' || text === '') store.removeItem(draftKey(sessionId));
+    else store.setItem(draftKey(sessionId), text.length > DRAFT_MAX ? text.slice(0, DRAFT_MAX) : text);
+  } catch { /* 存不下就当这段草稿只活在这个页面里。 */ }
+}
+
+/* 认到的主会话钉在本地：列表按最近活动重排，重复的 orchestrator（旧 UUID 那条
+   标题一样）插进来时，左栏不能悄悄换到另一条会话上。 */
+const MASTER_KEY = 'dsh-daily/master';
+
+function readMasterSession() {
+  const store = localStore();
+  if (store === null) return null;
+  try {
+    const value = store.getItem(MASTER_KEY);
+    return typeof value === 'string' && value !== '' ? value : null;
+  } catch { return null; }
+}
+
+function writeMasterSession(sessionId) {
+  const store = localStore();
+  if (store === null) return;
+  try {
+    if (sessionId === null) store.removeItem(MASTER_KEY);
+    else if (store.getItem(MASTER_KEY) !== sessionId) store.setItem(MASTER_KEY, sessionId);
+  } catch { /* 钉不住就退回每次按列表认。 */ }
+}
+
+/* 主人最后停在哪个面板：刷新或被热重载掀回会话页之后，把自己这两页接回来。
+   只认 dsh-daily 自己的面板，不改 DSH 其它页的规矩。 */
+const PANEL_KEY = 'dsh-daily/panel';
+const OWN_PANELS = ['daily', 'assistant'];
+
+function readPanelPreference() {
+  const store = localStore();
+  if (store === null) return null;
+  try {
+    const value = store.getItem(PANEL_KEY);
+    return OWN_PANELS.indexOf(value) === -1 ? null : value;
+  } catch { return null; }
+}
+
+function writePanelPreference(id) {
+  if (OWN_PANELS.indexOf(id) === -1) return;
+  const store = localStore();
+  if (store === null) return;
+  try { store.setItem(PANEL_KEY, id); } catch { /* 存不下只影响下一次刷新 */ }
 }
 
 /* 绑定日常会话：认不出就建一条、钉标题，然后 retain 等 ready；卸载时释放。
@@ -4864,10 +5185,29 @@ function ChatPane(props) {
   const bubbles = shown.length > MAX_BUBBLES ? shown.slice(shown.length - MAX_BUBBLES) : shown;
 
   const [draft, setDraft] = useState('');
+  const [draftRestored, setDraftRestored] = useState(false);
   const [failure, setFailure] = useState('');
   const scrollRef = useRef(null);
   const inputRef = useRef(null);
   const stick = useRef(true);
+  /* 输入框里这段字属于哪条会话；换绑时先把那条会话的草稿放回来。 */
+  const draftFor = useRef(null);
+
+  /* 会话到手 / 换绑：读回那条会话的草稿。空串也是答案——那条会话没有没发出去的话。 */
+  useEffect(() => {
+    if (id === undefined || draftFor.current === id) return;
+    draftFor.current = id;
+    const saved = readDraft(id);
+    setDraft(saved);
+    setDraftRestored(saved !== '');
+  }, [id]);
+
+  /* 每敲一下都落盘：刷新、切面板、宿主重启都带得回来。清空就把键删掉。 */
+  useEffect(() => {
+    const owner = draftFor.current;
+    if (owner === null) return;
+    writeDraft(owner, draft);
+  }, [draft]);
 
   /* 卡片按钮送来的话：填进输入框，不发送。输入框里已经有字就另起一行，
      不覆盖你正在打的——误点一下最多多一行字，按退格就没了。 */
@@ -4915,6 +5255,7 @@ function ChatPane(props) {
     const text = draft.trim();
     if (text === '' || binding === null) return;
     setDraft('');
+    setDraftRestored(false);
     setFailure('');
     let handle;
     try {
@@ -5046,6 +5387,9 @@ function ChatPane(props) {
 
     h('div', { className: 'composer' },
       h('div', { className: 'composer-inner' },
+        draftRestored && draft !== ''
+          ? h('p', { className: 'composer-note', role: 'status' }, CHAT.draftRestored)
+          : null,
         h('div', { className: 'composer-box' },
           h('textarea', {
             id: 'say',
@@ -5094,7 +5438,7 @@ function ChatPane(props) {
    （契约 §6/§8）：读 `/dsh-assistant/api/whispers`，每条带依据、可以接受或忽略。
    页面只做「把宿主已经判定过的事说清楚」，不自己生成建议、不编来源。 */
 
-function TodayView({ today, todos, onSettleTodo, date, onDate, onOpenCalendar, onRefresh, onScan, onBrief, scanning, scanNote, onAsk }) {
+function TodayView({ today, todos, date, onDate, onOpenCalendar, onRefresh, onScan, onBrief, scanning, scanNote, onAsk, dismissed, onDisposeNeed, developerOff = false }) {
   /* 母版 Today：一条 stage-bar（日期 + 动作）+ 一个 .pane（滚动归它）。
      五组是常量，真数据只进各自 .panel；失败与「今天没内容」必须长得不一样。 */
   const { createElement: h, useState } = useReact();
@@ -5105,18 +5449,41 @@ function TodayView({ today, todos, onSettleTodo, date, onDate, onOpenCalendar, o
   const data = today.data === null
     ? { date, cards: [], html: null, history: [], brief: null }
     : today.data;
-  const brief = data.brief === undefined ? null : data.brief;
-  const split = attentionSplit(brief, now);
+  const hidden = new Set([...(Array.isArray(dismissed) ? dismissed : []), ...readIgnoredKeys()]);
+  const brief = data.brief === undefined || data.brief === null
+    ? (data.brief === undefined ? null : data.brief)
+    : { ...data.brief, attention: data.brief.attention.filter((item) => !ignoredHit(hidden, item.key) && !(developerOff && isWorkAttention(item))) };
+  /* 2026-12-18：需要注意 改由 agent 挑（brief.attention 里 source.type === 'assistantTodos' 的条目）。
+     待办行只渲染 agent 选中的那些（key = todo:<id>），不再由页面按 lane / 逾期规则自己挑；
+     这些 assistantTodos 条目也不再走需要注意的普通行，避免同一张卡出现两次。
+     2026-12-19：agent 自己写卡片（key = attention:…，带 title/body）后一律走卡片；
+     只有旧数据里 key 还是 todo:<id> 的 assistantTodos 条目才继续当「选中的待办」行渲染。 */
+  const isLegacyTodoSelector = (item) => item?.sourceType === 'assistantTodos'
+    && typeof item?.key === 'string' && !item.key.startsWith('attention:');
+  const split = attentionSplit(brief === null ? brief : {
+    ...brief,
+    attention: brief.attention.filter((item) => !isLegacyTodoSelector(item)),
+  }, now);
   /* 总体待办（DV-LIFE-001）：只有今天才画——历史日期是回溯，不拿今天的待办冒充那天的。
-     读不到要单独说实话，不能和「今天没有需要注意的事」混成一句。 */
+     读不到要单独说实话，不能和「今天没有需要注意的事」混成一句。
+     2026-12-12：今天只展开前 TODAY_TODO_LIMIT 条，其余留在工作页，不把 Today 变成第二块看板。 */
   const todoView = todos === undefined || todos === null
     ? { state: 'ready', data: [], error: null }
     : todos;
-  const todoRows = isToday && Array.isArray(todoView.data)
-    ? todoView.data
-      .filter((item) => item.status === 'open' || item.status === 'doing')
-      .map((item) => renderTodoRow(item, onSettleTodo))
+  const todoSelected = new Set((brief === null ? [] : brief.attention)
+    .filter(isLegacyTodoSelector)
+    .map((item) => item.key));
+  const todoAll = isToday && Array.isArray(todoView.data)
+    ? todoView.data.filter((item) => item.status === 'open' || item.status === 'doing')
+      .filter((item) => todoSelected.has('todo:' + item.id))
+      .filter((item) => !ignoredHit(hidden, 'todo:' + item.id))
+      .filter((item) => !developerOff || item.domain !== 'work')
     : [];
+  const todoRows = todoAll.slice(0, TODAY_TODO_LIMIT).map((item) => renderTodoRow(item, {
+    onAsk: (row) => deliverUiPick(todoAskText(row)),
+    onIgnore: (row) => onDisposeNeed({ key: 'todo:' + row.id, title: row.title, sourceType: 'todos' }, 'ignore'),
+  }));
+  const todoHidden = todoAll.length - todoRows.length;
   const todoFailed = todoView.state === 'failed';
   const readonly = !isToday;
   const blocked = readonly ? '非今日只读：先回到今天' : '';
@@ -5128,14 +5495,15 @@ function TodayView({ today, todos, onSettleTodo, date, onDate, onOpenCalendar, o
   /* 母版与蓝图只写时刻（「上次梳理 21:14」）：日期已经在日期条上了，不重复。 */
   const headAt = brief !== null && brief.ranAt ? '上次梳理 ' + clockLabel(brief.ranAt).slice(-5) : '还没梳理过';
   const attentionTotal = split.stay.length + split.soon.length;
-  const highCount = split.stay.filter((item) => item.severity === 'high').length;
-  const needTotal = split.stay.length + todoRows.length;
+  /* 「要人」既包括简报里的高危项，也包括 Today 展开的高优先待办；不能只数前者。 */
+  const todoHigh = todoAll.slice(0, TODAY_TODO_LIMIT).filter((item) => item.priority === 'high').length;
+  const highCount = split.stay.filter((item) => item.severity === 'high').length + todoHigh;
+  const needTotal = split.stay.length + split.soon.length + todoRows.length;
   const needCount = brief === null
     ? (todoRows.length === 0 ? '还没梳理过' : todoRows.length + ' 条要办')
     : needTotal === 0
       ? '0 条'
       : needTotal + ' 条 · ' + highCount + ' 要人 · ' + (needTotal - highCount) + ' 留意';
-  const nextCount = brief === null ? '还没梳理过' : split.soon.length + ' 条';
   const cardsCount = Array.isArray(data.cards) ? data.cards.length : 0;
   const briefTotal = cardsCount + (brief === null ? 0 : brief.digest.length);
   /* 计数与面板同口径：没梳理过不写「0 条」，简报跑过但推荐还没生成时也不写「0 条」。 */
@@ -5213,15 +5581,24 @@ function TodayView({ today, todos, onSettleTodo, date, onDate, onOpenCalendar, o
   const failLine = brief !== null && brief.error
     ? h('div', { className: 'badge badge--danger' }, '上次梳理失败：' + brief.error)
     : null;
-  const warnLine = brief !== null && brief.warnings.length > 0
-    ? h('p', { className: 'row-why' }, '有 ' + brief.warnings.length + ' 个源没读到：'
-      + brief.warnings.map((warning) => warning.source + '（' + warning.reason + '）').join('；'))
+  /* 源告警不再铺在正文里：收进「需要注意」标题右侧的感叹号徽章，点开才看明细。 */
+  const warnBadge = brief !== null && brief.warnings.length > 0
+    ? h(SourceWarnBadge, { key: 'need-warn', warnings: brief.warnings })
     : null;
   /* 待办排前面（有明确动作），派生注意项按 attentionSplit().stay 的原序跟在后面，不按
-     severity 重排；已逾期的留在这一组（48h 只收未来 48 小时内到期的）。 */
+     severity 重排；已逾期的留在这一组（48h 只收未来 48 小时内到期的）。
+     2026-12-19：需要注意的卡片（不论严重度）都用同一张卡：标题、正文、「问问她」「忽略」。 */
+  const todoHiddenLine = todoHidden > 0
+    ? h('p', { className: 'row-why', 'data-dl': 'todo-hidden' },
+      '其余 ' + todoHidden + ' 条放在「工作」页，今天不打扰。')
+    : null;
   const needRows = [
     ...todoRows,
-    ...split.stay.map((item) => (item.severity === 'high' ? renderNeedRow(item) : renderSoonRow(item, false))),
+    ...(todoHiddenLine === null ? [] : [todoHiddenLine]),
+    ...split.stay.map((item) => renderNeedRow(item, { onDispose: onDisposeNeed })),
+    /* 未来 48 小时不再单开一栏：并进「需要注意」，用「48 小时内」标出临近到期。 */
+    ...split.soon.slice().sort((left, right) => Date.parse(left.due) - Date.parse(right.due))
+      .map((item) => renderNeedRow(item, { onDispose: onDisposeNeed }, { tag: '48 小时内' })),
   ];
   const todoFailLine = todoFailed
     ? h('p', { className: 'row-why' }, '待办没读到：' + (todoView.error || '宿主没响应')
@@ -5233,32 +5610,28 @@ function TodayView({ today, todos, onSettleTodo, date, onDate, onOpenCalendar, o
   const nothingYet = brief === null && needRows.length === 0 && !todoFailed;
   const needContent = loaded(nothingYet
     ? empty('今天还没有梳理过。点上面的「梳理一次」，不用等定时。')
-    : [failLine, todoFailLine, needBody, warnLine]);
-  /* 48 小时：窗口与宿主 sources.js 的 48 小时一致，按到期升序。 */
-  const soonLimit = new Date(now.getTime() + 48 * 60 * 60 * 1000);
-  const soonRows = split.soon
-    .slice()
-    .sort((left, right) => Date.parse(left.due) - Date.parse(right.due))
-    .map((item) => renderSoonRow(item, true));
-  const windowSub = h('div', { className: 'panel-sub' },
-    h('span', null, '定时 · 只读'),
-    h('span', null, clockLabel(now) + ' ~ ' + clockLabel(soonLimit)));
-  /* 没梳理过的 48 小时面板不能说「没有到期的安排」：没扫过不等于空（R7），
-     与「需要注意」同口径，只有 brief 真跑过且 soon 为空才说没有。 */
-  const nextContent = loaded(soonRows.length === 0
-    ? [windowSub, empty(brief === null
-      ? '今天还没梳理过，48 小时内有没有要到期的还看不出来。点上面的「梳理一次」，不用等定时。'
-      : '未来 48 小时没有到期的安排。')]
-    : [windowSub, soonRows]);
-  const briefContent = loaded(briefTree({
-    brief, data, now, histOpen,
-    onToggleHist: () => setHistOpen(!histOpen),
-    onDate,
-    onOpenCalendar,
-  }));
-  /* 新闻与「想了解」是未接入的通道，不是「正在读」：读盘中也不改口、不摆骨架。 */
-  const newsContent = empty('还没有新闻抓取通道，这一栏不摆假新闻。');
-  const learnContent = empty('推荐通道还没接上，接上前这里不摆示例。');
+    : [failLine, todoFailLine, needBody]);
+  /* 她的简报：只放昨天的日记小作文，不放推荐/新闻/今日卡/时间线。
+     没有 diary 就空态，不退回 briefTree（推荐归「每日新闻」）。 */
+  const diary = data.diary ?? null;
+  const diaryText = diary !== null && typeof diary.text === 'string' ? diary.text.trim() : '';
+  const diaryDate = diary !== null && typeof diary.date === 'string' && diary.date !== '' ? diary.date : '';
+  const diaryParagraphs = diaryText.split(/\n\s*\n/).map(part => part.trim()).filter(part => part !== '');
+  const essay = diaryText === '' ? null : h('article', { className: 'brief-essay', 'data-dl': 'brief-essay' },
+    h('p', { className: 'brief-essay-meta' }, diaryDate === '' ? '昨天' : '昨天 · ' + diaryDate),
+    ...(diaryParagraphs.length === 0 ? [h('p', null, diaryText)] : diaryParagraphs.map((paragraph, index) => h('p', { key: 'p-' + index }, paragraph))));
+  const briefContent = loaded(essay === null ? empty('昨天还没有记录。') : [essay]);
+  /* 新闻与「想了解」：有真实卡就一卡一条；没文件说「还没接」，有文件但 0 条说「今天没有」。 */
+  const newsCards = Array.isArray(data?.news) ? data.news : [];
+  const learnCards = Array.isArray(data?.learn) ? data.learn : [];
+  const newsPresent = data?.sections?.news?.present === true;
+  const learnPresent = data?.sections?.learn?.present === true;
+  const newsContent = newsCards.length === 0
+    ? empty(newsPresent ? '今天没有值得看的新闻。' : '还没有新闻抓取通道，这一栏不摆假新闻。')
+    : newsCards.map((card, index) => renderNewsCard(card, { key: 'news-' + index }));
+  const learnContent = learnCards.length === 0
+    ? empty(learnPresent ? '桌面上还没有可了解的东西。' : '推荐通道还没接上，接上前这里不摆示例。')
+    : learnCards.map((card, index) => renderSectionCard(card, { key: 'learn-' + index, channel: 'learn' }));
 
   /* 失败与「今天没内容」必须长得不一样：失败只给一块可重试的 row，不画五组，
      也不出现任何空态句。 */
@@ -5282,13 +5655,17 @@ function TodayView({ today, todos, onSettleTodo, date, onDate, onOpenCalendar, o
   const groups = failed ? [] : [
     h(SecGroup, {
       key: 'need', id: 'need', title: '需要注意', headingId: 'need-heading', countText: countOf(needCount),
+      aside: warnBadge,
     }, needContent),
-    h(SecGroup, {
-      key: 'next', id: 'next', title: '接下来 48 小时', headingId: 'next-heading', countText: countOf(nextCount),
-    }, nextContent),
     h(SecGroup, { key: 'brief', id: 'brief', title: '她的简报', countText: countOf(briefCount) }, briefContent),
-    h(SecGroup, { key: 'news', id: 'news', title: '每日新闻', countText: '未接入' }, newsContent),
-    h(SecGroup, { key: 'learn', id: 'learn', title: '想了解', countText: '未接入' }, learnContent),
+    h(SecGroup, {
+      key: 'news', id: 'news', title: '每日新闻',
+      countText: newsCards.length > 0 ? String(newsCards.length) : (newsPresent ? '0' : '未接入'),
+    }, newsContent),
+    h(SecGroup, {
+      key: 'learn', id: 'learn', title: '想了解',
+      countText: learnCards.length > 0 ? String(learnCards.length) : (learnPresent ? '0' : '未接入'),
+    }, learnContent),
   ];
 
   const pane = h('div', { key: 'today-pane', className: 'pane', id: 'today-pane' },
@@ -5307,10 +5684,10 @@ function TodayView({ today, todos, onSettleTodo, date, onDate, onOpenCalendar, o
 }
 
 /**
- * 母版的一组：`.sec-group > .sec(h2 + .sec-count + .sec-end > .tog-btn) + .panel[id]`。
+ * 母版的一组：`.sec-group > .sec(h2 + .sec-count + .sec-end > [aside] + .tog-btn) + .panel[id]`。
  * `tog-btn` 的 aria-controls 与 `.panel` 的 id 成对；折叠状态按组 id 记在本地。
  */
-function SecGroup({ id, title, countText, headingId, children }) {
+function SecGroup({ id, title, countText, headingId, aside, children }) {
   const { createElement: h, useState } = useReact();
   const [folded, setFolded] = useState(readDayFold(id));
   const panelId = 'sec-' + id;
@@ -5319,6 +5696,7 @@ function SecGroup({ id, title, countText, headingId, children }) {
       h('h2', headingId === undefined ? null : { id: headingId }, title),
       h('span', { className: 'sec-count', id: id + '-count', 'data-dl': 'sec-count' }, countText),
       h('div', { className: 'sec-end' },
+        aside === undefined || aside === null ? null : aside,
         h('button', {
           type: 'button',
           className: 'tog-btn',
@@ -5335,43 +5713,182 @@ function SecGroup({ id, title, countText, headingId, children }) {
 }
 
 /**
+ * 「需要注意」标题右侧的源告警徽章：默认只有一枚感叹号，点开才列出没读到的源。
+ * 打开时挂 Esc / 点外部关闭；aria-expanded 与 aria-controls 成对，详情不常驻 DOM。
+ */
+function SourceWarnBadge({ warnings }) {
+  const { createElement: h, useEffect, useRef, useState } = useReact();
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef(null);
+  const count = warnings.length;
+  const popId = 'need-warn-pop';
+  useEffect(() => {
+    if (!open) return undefined;
+    if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return undefined;
+    const onPointerDown = (event) => {
+      if (rootRef.current !== null && !rootRef.current.contains(event.target)) setOpen(false);
+    };
+    const onKeyDown = (event) => {
+      if (event.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [open]);
+  return h('span', { className: 'sec-warn', ref: rootRef },
+    h('button', {
+      type: 'button',
+      className: 'sec-warn-btn',
+      'data-dl': 'need-warn',
+      'aria-expanded': String(open),
+      'aria-controls': popId,
+      'aria-label': '有 ' + count + ' 个源没读到',
+      title: '有 ' + count + ' 个源没读到',
+      onClick: () => setOpen((value) => !value),
+    }, icon('i-warn', 13)),
+    open
+      ? h('div', {
+        className: 'sec-warn-pop',
+        id: popId,
+        'data-dl': 'need-warn-pop',
+        role: 'region',
+        'aria-label': '没读到的源',
+      },
+      h('p', { className: 'sec-warn-title' }, '有 ' + count + ' 个源没读到'),
+      h('ul', { className: 'sec-warn-list' },
+        warnings.map((warning, index) => h('li', { key: 'warn-' + index },
+          h('span', { className: 'sec-warn-source' }, warning.source),
+          '（' + warning.reason + '）'))))
+      : null);
+}
+
+/**
+ * Today 行只露一句「为什么现在看它」：优先取备注里的「下一步」，没有就取第一行，
+ * 最多 90 字。卡片的完整备注（来源 / 日志）在工作页的编辑器里，不在这里铺开。
+ */
+function todoWhyOf(note) {
+  if (typeof note !== 'string' || note.trim() === '') return '';
+  const lines = note.split('\n').map((line) => line.trim()).filter((line) => line !== '');
+  const next = lines.find((line) => /^下一步[:：]/.test(line)) ?? lines[0] ?? '';
+  const text = next.replace(/^下一步[:：]\s*/, '');
+  return text.length > 90 ? text.slice(0, 89) + '…' : text;
+}
+
+/**
  * 一条待办（DV-LIFE-001）：注意档用母版 `.row--lead`，审批档多一枚「同意」。
  * 点掉只改状态、不删记录：Today 移除的是「要你办」这层，档案仍在待办库里。
  */
-function renderTodoRow(item, onSettle) {
+/** 新闻卡：完整文章式卡片，不再用「需要注意」那行；来源链接、摘要与 genui 节点一起画。 */
+function renderNewsCard(card, { key }) {
+  const h = createEl;
+  const nodes = Array.isArray(card.nodes) ? card.nodes : [];
+  const rich = nodes.length > 0 && nodes[0]?.type === 'card';
+  const spec = nodes.length > 0 ? renderSpec({ items: nodes }, null, 'news-card-' + key) : null;
+  const ask = () => deliverUiPick('看看这条新闻：' + card.title
+    + (typeof card.body === 'string' && card.body !== '' ? '｜摘要：' + card.body : '')
+    + '｜来源：每日新闻');
+  return h('article', { className: 'news-card', 'data-dl': 'news-card', 'data-rich': rich ? 'true' : 'false', key },
+    rich ? null : h('div', { className: 'news-card-head' },
+      h('span', { className: 'badge badge--plain' }, '每日新闻'),
+      typeof card.url === 'string' && /^https?:\/\//i.test(card.url)
+        ? h('a', {
+          className: 'news-card-src', href: card.url, target: '_blank', rel: 'noopener noreferrer',
+          title: '打开原文',
+        }, '原文 ↗')
+        : null),
+    rich ? null : h('h3', { className: 'news-card-title' }, card.title),
+    !rich && typeof card.body === 'string' && card.body !== '' ? h('p', { className: 'news-card-summary' }, card.body) : null,
+    spec === null ? null : h('div', { className: 'news-card-spec' }, spec),
+    h('div', { className: 'news-card-foot' },
+      h('button', {
+        type: 'button', className: 'btn btn--ghost btn--compact', 'data-dl': 'news-ask',
+        title: '把这条填进聊天框（不发送）', onClick: ask,
+      }, '问问她')));
+}
+/** 分区卡（learn）：保留轻量行式；news 走 renderNewsCard，不再共用需要注意的 row。 */
+function sectionAskText(card, channel) {
+  const parts = ['看看这个待办：' + card.title];
+  if (typeof card.body === 'string' && card.body !== '') parts.push('备注：' + card.body);
+  parts.push('来源：' + (channel === 'learn' ? '桌面观察' : '每日新闻'));
+  return parts.join('｜');
+}
+
+function renderSectionCard(card, { key, channel }) {
+  const h = createEl;
+  const isLearn = channel === 'learn';
+  const graph = Array.isArray(card.nodes) && card.nodes.length > 0
+    ? renderSpec({ items: card.nodes }, null, 'section-' + key)
+    : null;
+  const button = h('div', { className: 'row-end-btns' },
+    h('button', {
+      type: 'button', className: 'btn btn--ghost btn--compact', 'data-dl': channel + '-ask',
+      title: '把这条填进聊天框（不发送）',
+      onClick: () => deliverUiPick(sectionAskText(card, channel)),
+    }, '问问她'));
+  return h('div', { className: 'row row--lead', 'data-dl': 'row', key },
+    h('span', { className: 'ico-tile' }, icon(isLearn ? 'i-doc' : 'i-list', 16)),
+    h('div', { className: 'row-main' },
+      h('div', { className: 'row-top' }, h('h3', { className: 'row-title' }, card.title)),
+      typeof card.body === 'string' && card.body !== '' ? h('p', { className: 'row-why' }, card.body) : null,
+      graph),
+    button === null ? null : h('div', { className: 'row-end' }, button));
+}
+
+/** 未完成且 dueAt 早于现在：逾期。completed/dismissed 不提醒。 */
+function isOverdueTodo(item, nowMs = Date.now()) {
+  const at = Date.parse(item?.dueAt ?? '');
+  if (!Number.isFinite(at) || at >= nowMs) return false;
+  return item?.status !== 'done' && item?.status !== 'dismissed';
+}
+
+/** 逾期多久：按小时/天说人话，不写负数，也不精确到分制造焦虑。 */
+function overdueLabelOf(dueAt, nowMs = Date.now()) {
+  const at = Date.parse(dueAt ?? '');
+  if (!Number.isFinite(at) || at >= nowMs) return '';
+  const hours = Math.floor((nowMs - at) / 3_600_000);
+  if (hours < 1) return '不到 1 小时';
+  if (hours < 24) return hours + ' 小时';
+  return Math.floor(hours / 24) + ' 天';
+}
+
+function renderTodoRow(item, handlers) {
   const h = createEl;
   const approval = item.lane === 'approval';
   const due = typeof item.dueAt === 'string' ? item.dueAt : '';
-  const stamp = due === '' ? '' : '到期 ' + due.slice(5, 16).replace('T', ' ');
-  const settle = (action) => {
-    if (typeof onSettle === 'function') void onSettle(item.id, action);
+  const overdue = isOverdueTodo(item);
+  const overdueLabel = overdue ? overdueLabelOf(due) : '';
+  const stamp = due === '' || overdue ? '' : '到期 ' + due.slice(5, 16).replace('T', ' ');
+  const why = todoWhyOf(item.note);
+  const ask = () => {
+    if (handlers !== null && handlers !== undefined && typeof handlers.onAsk === 'function') handlers.onAsk(item);
+  };
+  const ignore = () => {
+    if (handlers !== null && handlers !== undefined && typeof handlers.onIgnore === 'function') handlers.onIgnore(item);
   };
   const end = [];
-  if (stamp !== '') end.push(h('span', { className: 'row-due' }, '到期', h('strong', null, due.slice(5, 16).replace('T', ' '))));
+  if (overdue) end.push(h('span', { className: 'row-due row-due--overdue' }, '逾期', h('strong', null, overdueLabel)));
+  else if (stamp !== '') end.push(h('span', { className: 'row-due' }, '到期', h('strong', null, due.slice(5, 16).replace('T', ' '))));
   end.push(h('div', { className: 'row-end-btns' },
-    approval
-      ? h('button', {
-        type: 'button', className: 'btn btn--primary btn--compact', 'data-dl': 'todo-approve',
-        onClick: () => settle('complete'),
-      }, '同意')
-      : h('button', {
-        type: 'button', className: 'btn btn--secondary btn--compact', 'data-dl': 'todo-done',
-        onClick: () => settle('complete'),
-      }, '知道了'),
-    approval
-      ? h('button', {
-        type: 'button', className: 'btn btn--ghost btn--compact', 'data-dl': 'todo-dismiss',
-        onClick: () => settle('dismiss'),
-      }, '不用')
-      : null));
+    h('button', {
+      type: 'button', className: 'btn btn--ghost btn--compact', 'data-dl': 'todo-ask',
+      title: '把这条填进聊天框（不发送）', onClick: ask,
+    }, '问问她'),
+    h('button', {
+      type: 'button', className: 'btn btn--ghost btn--compact', 'data-dl': 'todo-ignore',
+      title: '不再出现在「需要注意」，不改卡片状态', onClick: ignore,
+    }, '忽略')));
   return h('div', { className: 'row row--lead', 'data-dl': 'row', 'data-todo': item.id },
     h('span', { className: 'ico-tile' }, icon(approval ? 'i-check' : item.priority === 'high' ? 'i-warn' : 'i-list', 16)),
     h('div', { className: 'row-main' },
       h('div', { className: 'row-top' },
-        h('span', { className: 'badge ' + (approval || item.priority === 'high' ? 'badge--danger' : '') },
+        overdue ? h('span', { className: 'badge badge--danger' }, '逾期') : null,
+        h('span', { className: 'badge ' + (approval ? 'badge--danger' : item.priority === 'high' ? 'badge--warn' : '') },
           approval ? '待批' : item.priority === 'high' ? '要人' : '待办'),
         h('h3', { className: 'row-title' }, item.title)),
-      item.note ? h('p', { className: 'row-why' }, item.note) : null,
+      why === '' ? null : h('p', { className: 'row-why' }, why),
       h('div', { className: 'row-meta' },
         h('span', null, item.domain === 'life' ? '生活' : '工作'),
         item.source !== undefined && item.source !== null && item.source.kind === 'persist'
@@ -5380,10 +5897,57 @@ function renderTodoRow(item, onSettle) {
     h('div', { className: 'row-end' }, end));
 }
 
-/** 一条「要人」的注意项：母版 `.row--lead` 五段式（图标 / 徽章+标题 / 原因 / 元信息 / 到期+按钮）。 */
-function renderNeedRow(item) {
+/* 卡片上的按钮只做两件事（2026-12-15 主人定）：
+   问（把卡片内容填进聊天框，由人决定）与忽略（不再出现，不改状态）。
+   **任何改状态的动作都走分区下拉**，不在按钮上。 */
+function needDispositionOf() {
+  return { label: '忽略', action: 'ignore', title: '这条不再出现在「需要注意」' };
+}
+
+/* 统一的问法：看看这个待办：<标题>｜备注：<…>｜分区/来源：<…>；空字段整段不出。 */
+function todoColumnLabelOf(item) {
+  const known = { col_todo: '待办', col_doing: '进行中', col_persist: '持久化', col_done: '已完成' };
+  const id = typeof item.column === 'string' ? item.column : '';
+  return known[id] ?? id;
+}
+
+function todoAskText(item) {
+  const parts = ['看看这个待办：' + item.title];
+  const note = todoWhyOf(item.note);
+  if (note !== '') parts.push('备注：' + note);
+  const where = [item.domain === 'life' ? '生活' : '工作', todoColumnLabelOf(item)]
+    .filter((piece) => typeof piece === 'string' && piece !== '').join(' · ');
+  if (where !== '') parts.push('分区：' + where);
+  return parts.join('｜');
+}
+
+/** 卡片正文：新卡片用 agent 写的 body；旧数据（只有 why）退回 why，空字段整段不出。 */
+function needBodyOf(item) {
+  const body = typeof item?.body === 'string' ? item.body.trim() : '';
+  if (body !== '') return body;
+  return typeof item?.why === 'string' ? item.why.trim() : '';
+}
+
+/** 「问问她」只填不发：注意项与待办同一条格式，内容用卡片的 title + body。 */
+function needAskText(item) {
+  const parts = ['看看这个待办：' + item.title];
+  const body = needBodyOf(item);
+  if (body !== '') parts.push('备注：' + body);
+  const source = SOURCE_LABEL[item.sourceType] || '来源';
+  parts.push('来源：' + source);
+  return parts.join('｜');
+}
+
+/**
+ * 一条「需要注意」卡片（2026-12-19 改革）：agent 写的标题 + 正文，右侧「问问她」「忽略」。
+ * 沿用 Today 母版 `.row--lead`（图标 / 徽章+标题 / 正文 / 元信息 / 到期+按钮），不新增颜色。
+ * 旧数据只有 title/why 时正文退回 why，照常渲染。
+ */
+function renderNeedRow(item, handlers, options = {}) {
   const h = createEl;
   const source = SOURCE_LABEL[item.sourceType] || '来源';
+  const body = needBodyOf(item);
+  const tag = typeof options?.tag === 'string' ? options.tag : '';
   const stamp = item.evidence !== '' ? item.evidence : (item.due !== '' ? '到期 ' + clockLabel(item.due) : '');
   const link = item.sourceUrl === ''
     ? null
@@ -5394,34 +5958,37 @@ function renderNeedRow(item) {
       rel: 'noreferrer noopener',
     }, icon(item.sourceType === 'gmail' ? 'i-ext' : 'i-cal', 13),
     h('span', null, item.sourceType === 'gmail' ? '打开邮件' : '打开日历'));
+  const disposition = needDispositionOf();
+  const dispose = (action) => {
+    if (handlers !== null && handlers !== undefined && typeof handlers.onDispose === 'function') handlers.onDispose(item, action);
+  };
   const end = [];
   if (item.due !== '') end.push(h('span', { className: 'row-due' }, '到期', h('strong', null, clockLabel(item.due))));
-  if (link !== null) end.push(h('div', { className: 'row-end-btns' }, link));
-  return h('div', { className: 'row row--lead', 'data-dl': 'row' },
+  end.push(h('div', { className: 'row-end-btns' },
+    link,
+    h('button', {
+      type: 'button', className: 'btn btn--ghost btn--compact', 'data-dl': 'need-ask',
+      title: '把这条填进聊天框（不发送）',
+      onClick: () => deliverUiPick(needAskText(item)),
+    }, '问问她'),
+    h('button', {
+      type: 'button', className: 'btn btn--ghost btn--compact', 'data-dl': 'need-dispose',
+      'data-action': disposition.action, title: disposition.title,
+      onClick: () => dispose(disposition.action),
+    }, disposition.label)));
+  const tone = item.severity === 'high' ? 'badge--danger' : item.severity === 'normal' ? 'badge--warn' : '';
+  return h('div', { className: 'row row--lead', 'data-dl': 'row', 'data-need': item.key },
     h('span', { className: 'ico-tile' }, icon(SOURCE_ICON[item.sourceType] || 'i-doc', 16)),
     h('div', { className: 'row-main' },
       h('div', { className: 'row-top' },
-        h('span', { className: 'badge badge--danger' }, SEVERITY_LABEL[item.severity] || '要人'),
-        h('h3', { className: 'row-title' }, item.title)),
-      item.why === '' ? null : h('p', { className: 'row-why' }, item.why),
+        h('span', { className: 'badge ' + tone }, SEVERITY_LABEL[item.severity] || '要人'),
+        tag === '' ? null : h('span', { className: 'badge badge--warn' }, tag),
+        h('h3', { className: 'row-title', 'data-dl': 'need-title' }, item.title)),
+      body === '' ? null : h('p', { className: 'row-why', 'data-dl': 'need-body' }, body),
       h('div', { className: 'row-meta' },
         h('span', null, source),
         stamp === '' ? null : h('span', null, stamp))),
     end.length === 0 ? null : h('div', { className: 'row-end' }, end));
-}
-
-/** 一条压低的注意项 / 48 小时里的一条：母版 `.crow` 三段式（图标 + 标题 + 尾部 meta）。 */
-function renderSoonRow(item, strong) {
-  const h = createEl;
-  const source = SOURCE_LABEL[item.sourceType] || '来源';
-  const time = item.due === '' ? '' : clockLabel(item.due);
-  return h('div', { className: 'crow', 'data-dl': 'row' },
-    icon(SOURCE_ICON[item.sourceType] || 'i-clock', 15),
-    h('h4', { className: 'crow-title' },
-      h('span', null, item.title),
-      item.why === '' ? null : h('span', { className: 'mut' }, item.why)),
-    h('span', { className: 'crow-meta' + (strong ? ' crow-meta--strong' : '') },
-      time === '' ? source : source + ' · ' + time));
 }
 
 /* 来源 → 母版 sprite 图标：认不出来的来源用中性文档图标，不编新图标。 */
@@ -5433,7 +6000,9 @@ const SOURCE_ICON = {
   proposals: 'i-doc',
   schedules: 'i-clock',
   todos: 'i-check',
+  assistantTodos: 'i-check',
   goals: 'i-goal',
+  agent: 'i-spark',
 };
 
 /**
@@ -5493,36 +6062,7 @@ function briefTree({ brief, data, now, histOpen, onToggleHist, onDate, onOpenCal
     items.length === 0
       ? h('div', { className: 'empty-state' }, emptyText)
       : h('ul', { className: 'tl' }, items));
-  const history = Array.isArray(data.history) ? data.history : [];
-  const nodes = [head, body];
-  if (history.length > 0) {
-    nodes.push(h('button', {
-      type: 'button',
-      className: 'sub-toggle',
-      'aria-expanded': String(histOpen),
-      'aria-controls': 'hist-list',
-      onClick: onToggleHist,
-    }, h('span', { className: 'sub-toggle-left' },
-      icon('i-chev', 12),
-      h('span', null, '更早的记录 · ' + history.length + ' 天')),
-    h('span', null, histOpen ? '收起' : '展开')));
-    nodes.push(h('div', { className: 'hist-list', id: 'hist-list', hidden: histOpen ? undefined : true },
-      history.map((day) => h('button', {
-        key: 'hist-' + day.date, type: 'button', className: 'hist-row', onClick: () => onDate(day.date),
-      }, h('span', { className: 'hist-date' }, dayHeading(day.date, now)),
-      h('span', { className: 'badge badge--plain' }, day.cards.length + ' 张'),
-      icon('i-chev-r', 12))),
-      /* 宿主只往回带 14 天（HISTORY_LIMIT），列表到这里就到底了：
-         给一条去月历的路，比在列表里铺更多天便宜，也不放大一次请求。 */
-      typeof onOpenCalendar === 'function'
-        ? h('div', { key: 'hist-more', className: 'hist-more' },
-          h('button', {
-            type: 'button', className: 'btn btn--ghost btn--compact', id: 'btn-hist-calendar',
-            onClick: onOpenCalendar,
-          }, icon('i-cal', 13), h('span', null, '翻月历看更早的日期')))
-        : null));
-  }
-  return nodes;
+  return [head, body];
 }
 
 /* 折叠记忆与日期算术：两个纯函数，读不到环境就给默认值，不抛。 */
@@ -5563,6 +6103,32 @@ function writePane(pane) {
   }
 }
 
+/* 左右分栏比例：默认 50/50，拖分隔条后记在本地；窄栏不读它（单列由容器查询接管）。 */
+const CHAT_RATIO_KEY = 'dl.split.ratio';
+const CHAT_RATIO_MIN = 0.3;
+const CHAT_RATIO_MAX = 0.75;
+
+function readChatRatio() {
+  try {
+    const value = Number(window.localStorage.getItem(CHAT_RATIO_KEY));
+    return Number.isFinite(value) && value >= CHAT_RATIO_MIN && value <= CHAT_RATIO_MAX ? value : 0.5;
+  } catch {
+    return 0.5;
+  }
+}
+
+function writeChatRatio(value) {
+  try {
+    window.localStorage.setItem(CHAT_RATIO_KEY, String(value));
+  } catch {
+    /* 存不了就按这次拖的算，下次回到 50/50。 */
+  }
+}
+
+function clampChatRatio(value) {
+  return Math.min(Math.max(value, CHAT_RATIO_MIN), CHAT_RATIO_MAX);
+}
+
 /** 'YYYY-MM-DD' ± n 天 → 'YYYY-MM-DD'；认不出来的日期按今天算，不返回空串。 */
 function shiftDay(date, delta) {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(typeof date === 'string' ? date : '');
@@ -5571,6 +6137,19 @@ function shiftDay(date, delta) {
     : new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
   base.setDate(base.getDate() + delta);
   return todayKey(base);
+}
+
+/**
+ * 忽略键命中：新卡片 key 是 `attention:<ref>`，旧忽略清单里存的是 `<ref>`（如 `ticket:t1`），
+ * 两种都认，升级后之前点过忽略的条目不会重新冒出来。
+ * @param {Set<string>} keys 被忽略的 key 集合。
+ * @param {string} key 条目的 key。
+ * @returns {boolean}
+ */
+function ignoredHit(keys, key) {
+  if (typeof key !== 'string' || key === '') return false;
+  if (keys.has(key)) return true;
+  return key.startsWith('attention:') && keys.has(key.slice('attention:'.length));
 }
 
 /**
@@ -5592,7 +6171,7 @@ function attentionSplit(brief, now) {
 }
 
 /**
- * 空推荐要说清「查了没有」：搜索与邮件各几条、用了哪些主题，全部来自 worker 的 stats。
+ * 空推荐要说清「查了没有」：搜索几条、用了哪些主题，全部来自 worker 的 stats。
  * @param {object|null} brief `briefOf` 的结果。
  * @returns {string} 空推荐区的说明。
  */
@@ -5600,7 +6179,7 @@ function emptyDigestText(brief) {
   const stats = brief === null || brief === undefined ? null : brief.digestStats;
   if (stats === null || typeof stats !== 'object') return '没有找到合适的推荐。';
   const topics = Array.isArray(stats.topics) && stats.topics.length > 0 ? ' · 主题：' + stats.topics.join('、') : '';
-  return '今天没有值得推荐的（搜索 ' + stats.web + ' 条、邮件 ' + stats.mail + ' 条）' + topics;
+  return '今天没有值得推荐的（搜索 ' + stats.web + ' 条）' + topics;
 }
 
 const SEVERITY_LABEL = { high: '要人', normal: '留意', low: '有空再看' };
@@ -5612,7 +6191,9 @@ const SOURCE_LABEL = {
   proposals: '提案',
   schedules: '定时',
   todos: '会话待办',
+  assistantTodos: '待办',
   goals: '会话目标',
+  agent: 'Diva 提醒',
 };
 
 /** ISO 时刻 → 本地 `HH:mm`；认不出来就原样截断，不编时间。 */
@@ -5698,17 +6279,18 @@ async function runScanOnce(kind = 'scan') {
   });
   if (reply === null) return null;
   const body = reply.body;
-  if (body.ok === true) return { ok: true, attention: Number(body.attention) || 0, warnings: Number(body.warnings) || 0, digest: Number(body.digest) || 0 };
+  if (body.ok === true) return {
+    ok: true, attention: Number(body.attention) || 0, warnings: Number(body.warnings) || 0, digest: Number(body.digest) || 0,
+    dispatched: body.dispatched === true, message: typeof body.message === 'string' ? body.message : '',
+  };
   if (typeof body.skipped === 'string') return { ok: false, skipped: body.message ?? body.skipped };
   return { ok: false, skipped: String(body.message ?? 'HTTP ' + reply.status) };
 }
 
 const PANEL_SOURCES = [
-  { id: 'todolist', label: 'TODOLIST 的 NOW', hint: '未完成条目' },
   { id: 'tickets', label: '等你的工单', hint: '上游判为 person' },
   { id: 'proposals', label: '待验证/待发布的提案', hint: '最新版本' },
   { id: 'schedules', label: '定时任务', hint: '48 小时内到期' },
-  { id: 'todos', label: '会话里正在做的事', hint: 'in_progress' },
   { id: 'goals', label: '进行中的目标', hint: '默认关闭' },
 ];
 
@@ -5747,159 +6329,47 @@ function assistSection(h, id, title, countText, children) {
     h('div', { className: 'panel', id: 'sec-' + id }, ...children));
 }
 
-function insightWorkspaceChoices(h, workspaces, selected, saving, change) {
-  const choices = [...workspaces, ...selected.filter(id => !workspaces.some(item => item.id === id)).map(id => ({ id, title: '已移除的工作区' }))];
-  return choices.map(({ id, title }) => h('label', { key: id, className: 'dl-assist-check' },
-    h('input', {
-      type: 'checkbox', checked: selected.includes(id), disabled: saving || (!selected.includes(id) && selected.length >= 8),
-      onChange: (event) => change((next) => {
-        next.userInsight ??= { enabled: true, workspaceIds: [] };
-        next.userInsight.workspaceIds = event.target.checked ? [...selected, id] : selected.filter(value => value !== id);
-      }),
-    }), h('span', null, title)));
-}
+const WATCH_CLASS_LABEL = { notify: '说给你听', action: '要做/拍板', fact: '沉淀', drop: '丢掉' };
+const WATCH_CLASS_TONE = { notify: 'accent', action: 'warn', fact: 'ok', drop: 'plain' };
 
-function insightResults(h, insight, dismissing, dismiss) {
-  if (!insight) return [];
-  const label = source => source === 'desktop' ? '桌面' : source === 'gmail' ? 'Gmail'
-    : insight.workspaces.find(item => 'workspace:' + item.id === source)?.title ?? '工作区';
-  return [
-    h('p', { key: 'insight-time', className: 'dl-assist-hint' }, insight.running ? '正在了解' : insight.error || (insight.ranAt ? '上次了解 ' + clockLabel(new Date(insight.ranAt).toISOString()) : '等待首次运行')),
-    h('p', { key: 'insight-status', className: 'dl-assist-hint' }, Object.entries(insight.sources).map(([source, state]) => label(source) + ' · ' + state).join(' ｜ ')),
-    ...insight.items.map(item => h('div', { className: 'dl-assist-row', key: item.id },
-      h('div', null, h('div', null, item.text), h('div', { className: 'dl-assist-hint' },
-        label(item.source) + ' · ', item.url && /^https:\/\/mail\.google\.com\/mail\/#all\//.test(item.url)
-          ? h('a', { href: item.url, target: '_blank', rel: 'noopener noreferrer' }, item.label)
-          : (item.location || item.label))),
-      h('button', { type: 'button', className: 'dl-btn dl-btn--ghost', disabled: Boolean(dismissing), onClick: () => dismiss(item.id) }, '不准确'))),
-  ];
-}
-
-/* 邮件筛选：偏好原文 → 单轮生成 → 写回 Superagent 的 Gmail 来源配置。
-   读写都走 dsh-connectors 的公开路由，daily 自己不存第二份真相。 */
-const MAIL_FILTER_API = '/dsh-connectors/api/google/mail-filter';
-
-const MAIL_FILTER_MODE = {
-  all: '收全部新邮件，不过滤',
-  exclude: '收全部新邮件，排除噪声',
-  include: '只收匹配的新邮件',
-  invalid: '现有配置没通过校验',
-};
-
-function MailFilterCard() {
-  const { useState, useEffect, useRef } = useReact();
-  const h = createEl;
-  const [view, setView] = useState({ state: 'loading', body: null, message: null });
-  const [text, setText] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState(null);
-  const touched = useRef(false);
-
-  useEffect(() => {
-    let alive = true;
-    (async () => {
-      const reply = await requestJson(MAIL_FILTER_API);
-      if (!alive) return;
-      if (reply === null) {
-        setView({ state: 'failed', body: null, message: 'dsh-connectors 没响应。' });
-        return;
-      }
-      const body = reply.body ?? {};
-      if (body.ok !== true) {
-        setView({ state: 'failed', body: null, message: String(body.message ?? body.error ?? ('HTTP ' + reply.status)) });
-        return;
-      }
-      setView({ state: 'ready', body, message: null });
-      if (!touched.current) setText(typeof body.preference === 'string' ? body.preference : '');
-    })();
-    return () => { alive = false; };
-  }, []);
-
-  const run = async (body, done) => {
-    if (busy) return;
-    setBusy(true);
-    setResult(null);
-    const reply = await requestJson(MAIL_FILTER_API, {
-      method: 'POST',
-      headers: { accept: 'application/json', 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      cache: 'no-store',
-    });
-    setBusy(false);
-    if (reply === null) {
-      setResult({ tone: 'bad', text: '没有改动：宿主没响应。', details: [] });
-      return;
-    }
-    const answer = reply.body ?? {};
-    if (answer.ok === true) {
-      setView({ state: 'ready', body: answer, message: null });
-      touched.current = false;
-      setText(typeof answer.preference === 'string' ? answer.preference : '');
-      const details = [];
-      if (answer.plan?.reason) details.push('模型理由：' + answer.plan.reason);
-      for (const warning of answer.plan?.warnings ?? []) details.push('警告：' + warning);
-      setResult({ tone: 'ok', text: done, details });
-      return;
-    }
-    const details = [];
-    for (const question of answer.questions ?? []) details.push('要补的信息：' + question);
-    for (const warning of answer.warnings ?? []) details.push('警告：' + warning);
-    setResult({ tone: 'bad', text: '没有改动：' + String(answer.message ?? ('HTTP ' + reply.status)), details });
-  };
-
-  const config = view.body?.config ?? null;
-  const body = view.body;
-  const line = (label, list, key) => (Array.isArray(list) && list.length > 0
-    ? h('p', { className: 'dl-assist-hint' }, label + '：' + list.map(item => item[key]).join('、'))
-    : null);
-
-  /* 计数只说得出的事：读不到 / 来源停用 / 当前三档之一。 */
-  const mailCount = view.state === 'loading' ? '读取中'
-    : view.state === 'failed' ? '读不到'
-      : body?.enabled === false ? '来源已停用'
-        : String(MAIL_FILTER_MODE[body?.mode] ?? body?.mode ?? '读不到');
-  return assistSection(h, 'mail', '邮件筛选', mailCount, [
-    h('p', { className: 'dl-assist-hint' }, '用一句自然语言说你要什么邮件。点「更新筛选」会用一轮模型把偏好变成条件，写进 Superagent 的「来源 → Gmail」。邮件正文不进这条链路。'),
-    view.state === 'loading' ? h('p', { className: 'dl-assist-hint' }, '正在读筛选配置…') : null,
-    view.state === 'failed' ? h('p', { className: 'dl-assist-msg', 'data-tone': 'bad' }, '读不到筛选配置：' + view.message) : null,
-    view.state === 'failed' ? h('p', { className: 'dl-assist-hint' }, 'dsh-connectors 与 Superagent 来源都起来后，这里才读得到。') : null,
-    config === null ? null : h('label', { className: 'dl-assist-field' },
-      h('span', null, '收信偏好'),
-      h('textarea', {
-        rows: 3,
-        value: text,
-        disabled: busy,
-        onChange: (event) => { touched.current = true; setText(String(event.target.value)); },
-      }, null),
-      h('span', { className: 'dl-assist-hint' }, '没写过时的默认句是「评估对用户高价值的，忽略任何营销和社交媒体通知。」')),
-    config === null ? null : h('div', { className: 'dl-assist-actions' },
-      h('button', {
-        type: 'button',
-        className: 'dl-btn',
-        disabled: busy || text.trim() === '',
-        onClick: () => run({ preference: text }, '筛选已写进 Superagent 的 Gmail 来源。'),
-      }, busy ? '正在生成…' : '更新筛选'),
-      h('button', {
-        type: 'button',
-        className: 'dl-btn dl-btn--ghost',
-        disabled: busy,
-        onClick: () => run({ reset: true }, '已改回不过滤，所有新邮件都会进评估。'),
-      }, '改回不过滤')),
-    config === null ? null : h('p', { className: 'dl-assist-hint' },
-      '当前：' + String(MAIL_FILTER_MODE[body?.mode] ?? body?.mode ?? '读不到')
-      + (body?.enabled === true ? '' : '｜Gmail 来源已停用，筛选不会生效')
-      + (body?.connected === true ? '' : '｜还没连接 Google')),
-    line('主题包含', config?.subjectAny, 'text'),
-    line('发件人包含', config?.fromAny, 'address'),
-    line('排除主题', config?.excludeSubjectAny, 'text'),
-    line('排除发件人', config?.excludeFromAny, 'address'),
-    config === null ? null : h('p', { className: 'dl-assist-hint' }, '「不过滤」= 全部新邮件都进评估；「排除噪声」= 全收但排除命中即不收；「只收匹配」= 必须命中包含条件。也可以在「Superagent → 来源 → Gmail」手改；那里已保存的条件只读，删掉再加。'),
-    body?.updatedAt ? h('p', { className: 'dl-assist-hint' }, '上次生成：' + clockLabel(body.updatedAt) + (body.reason ? '｜' + body.reason : '')) : null,
-    (body?.warnings ?? []).length > 0 ? h('p', { className: 'dl-assist-hint' }, '生成时的提醒：' + body.warnings.join('；')) : null,
-    result === null ? null : h('div', null,
-      h('p', { className: 'dl-assist-msg', 'data-tone': result.tone }, result.text),
-      ...result.details.map((detail, index) => h('p', { key: 'd' + index, className: 'dl-assist-hint' }, detail))),
-      ]);
+/** 「她注意到的事实」= 副手 observe 影子记录，只读，不设 accept/ignore。 */
+function WatchShadowView() {
+  const { createElement: h } = useReact();
+  const { view, refresh } = useAssistPage(fetchWatchShadow);
+  const rows = view.state === 'ready' && view.data !== null ? view.data.rows : [];
+  const loading = view.state === 'loading';
+  const failed = view.state === 'failed';
+  const modeText = view.state === 'ready' && view.data !== null && view.data.mode === 'observe'
+    ? '观察期 · 还剩 ' + view.data.daysLeft + ' 天'
+    : '';
+  const countText = (loading ? '读取中' : failed ? '没读到' : rows.length + ' 条观察')
+    + (modeText === '' ? '' : ' · ' + modeText);
+  const unit = (row, index) => h('div', {
+    key: 'watch-' + index, className: 'watch-row', 'data-dl': 'watch-shadow', 'data-class': row.class,
+  },
+  h('div', { className: 'watch-head' },
+    h('span', { className: 'badge badge--' + (WATCH_CLASS_TONE[row.class] || 'plain') }, WATCH_CLASS_LABEL[row.class] || row.class),
+    h('h3', { className: 'watch-title' }, row.title)),
+  [row.source, row.ref].some(Boolean)
+    ? h('p', { className: 'watch-source' }, [row.source, row.ref].filter(Boolean).join(' · '))
+    : null,
+  row.reason === '' ? null : h('p', { className: 'watch-reason' }, row.reason),
+  h('p', { className: 'watch-meta' },
+    [clockLabel(row.at), row.confidence === null ? '' : '置信 ' + Math.round(row.confidence * 100) + '%'].filter(Boolean).join(' · ')));
+  return h('div', { key: 'watch-shadow-group', className: 'sec-group' },
+    h('div', { className: 'sec', 'data-dl': 'sec' },
+      h('h2', null, '她注意到的事实'),
+      h('span', { className: 'sec-count', 'data-dl': 'sec-count' }, countText),
+      h('div', { className: 'sec-end' }, h('button', {
+        type: 'button', className: 'btn btn--ghost btn--compact', id: 'btn-watch-refresh',
+        disabled: loading, onClick: refresh,
+      }, loading ? '读取中…' : '刷新'))),
+    paneBody(h, {
+      view, empty: rows.length === 0, onRetry: refresh,
+      emptyText: '副手还没有观察到新东西。',
+      panelId: 'watch-shadow-panel',
+      children: rows.length === 0 ? [] : [h('div', { className: 'watch-list' }, rows.map(unit))],
+    }));
 }
 
 function AssistantPage() {
@@ -5911,7 +6381,6 @@ function AssistantPage() {
   const [scanning, setScanning] = useState(false);
   const [message, setMessage] = useState(null);
   const [problems, setProblems] = useState([]);
-  const [dismissingInsight, setDismissingInsight] = useState(null);
   /* 悄悄话 2026-12-10 从日常搬进来，追溯也跟着进来（它只从悄悄话行打开）。
      与下面三条 early return 无关，所以 hook 必须留在最顶层。 */
   const [trace, setTrace] = useState(null);
@@ -5994,6 +6463,12 @@ function AssistantPage() {
       setMessage({ tone: 'bad', text: '这次没跑：' + String(result.skipped) + '。' });
       return;
     }
+    if (result.dispatched === true) {
+      setMessage({ tone: 'ok', text: result.message !== '' ? result.message : '已派给 agent，完成后主会话会通知你。' });
+      const fresh = await fetchAssistantStatus();
+      if (fresh !== null) setData((previous) => ({ ...previous, status: fresh.status, memory: fresh.memory }));
+      return;
+    }
     setMessage({ tone: 'ok', text: kind === 'digest' ? '已生成 ' + result.digest + ' 条推荐。' : '梳理完成：' + result.attention + ' 条需要注意，' + result.warnings + ' 条源告警。' });
     const fresh = await fetchAssistantStatus();
     if (fresh !== null) setData((previous) => ({ ...previous, status: fresh.status, memory: fresh.memory }));
@@ -6002,31 +6477,12 @@ function AssistantPage() {
   const h = createEl;
   const status = data.status;
   const pill = statusPill(status);
-  const dismissInsight = async (id) => {
-    if (dismissingInsight) return;
-    setDismissingInsight(id);
-    try {
-      const response = await requestJson('/dsh-daily/api/user-insight/dismiss', {
-        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id }),
-      });
-      if (response?.body?.ok !== true) {
-        setMessage({ tone: 'bad', text: '标记失败，请刷新后重试。' });
-        return;
-      }
-      setData((previous) => {
-        const insight = previous.status?.userInsight;
-        if (!insight) return previous;
-        return { ...previous, status: { ...previous.status, userInsight: { ...insight, items: insight.items.filter(item => item.id !== id) } } };
-      });
-    } finally { setDismissingInsight(null); }
-  };
-
   const config = draft;
 
   /* 悄悄话（2026-12-10 从「日常 › 悄悄话」整页搬来）：同一份 `WhisperView`，数据仍走
      `/dsh-assistant/api/whispers`。**它不依赖 dsh-daily 的 config**，所以三个分支都挂——
      配置读不到时也照常能看、能决定，不跟着一起消失。 */
-  const whisperBlock = h(WhisperView, { onOpenTrace: setTrace });
+  const watchBlock = h(WatchShadowView);
   const traceLayer = trace === null
     ? null
     : h(TracePanel, { key: trace.type + ':' + trace.id, entry: trace, onClose: () => setTrace(null) });
@@ -6037,7 +6493,7 @@ function AssistantPage() {
     return shell([
       h('div', { className: 'dl-assist-head' }, h('span', { className: 'dl-assist-title' }, '个人助手')),
       h('p', { className: 'dl-assist-hint' }, '正在读配置…'),
-      whisperBlock,
+      watchBlock,
     ]);
   }
   if (config === null) {
@@ -6049,12 +6505,12 @@ function AssistantPage() {
         h('p', { className: 'dl-assist-hint' }, '可能是 dsh-daily 的宿主半边没起来，或 DSH_HOME 里还没有 daily 目录。刷新页面再试一次。'),
         h('p', { className: 'dl-assist-hint' }, '每天自动梳理是靠宿主跑的；面板读不到配置时，它也不会替你猜默认值。')
       ]),
-      whisperBlock,
+      watchBlock,
     ]);
   }
 
   const sources = config.attention.sources;
-  /* 六路里真开着几路（直接数 PANEL_SOURCES，不另立一份清单）。 */
+  /* 数据源里真开着几路（直接数 PANEL_SOURCES，不另立一份清单）。 */
   const sourcesOn = PANEL_SOURCES.filter((source) => sources[source.id] === true).length;
   const field = (label, control, hint) => h('label', { className: 'dl-assist-field' },
     h('span', null, label),
@@ -6102,37 +6558,8 @@ function AssistantPage() {
 
       /* 悄悄话（2026-12-10 从日常整页搬来）：放在总览之后、了解用户之前——
          它是这一页唯一「要你决定」的块，别埋到只读的记忆诊断后面。 */
-      whisperBlock,
+      watchBlock,
 
-      assistSection(h, 'insight', '了解用户', (config.userInsight?.workspaceIds ?? []).length + ' 个工作区', [
-        h('label', { className: 'dl-assist-check' },
-          h('input', {
-            type: 'checkbox', checked: config.userInsight?.enabled !== false, disabled: saving,
-            onChange: (event) => change((next) => {
-              next.userInsight ??= { workspaceIds: [] };
-              next.userInsight.enabled = event.target.checked;
-            }),
-          }),
-          h('span', null, '允许 Agent 自主了解用户')),
-        h('label', { className: 'dl-assist-check' },
-          h('input', {
-            type: 'checkbox', checked: config.userInsight?.allowMainSession === true, disabled: saving,
-            onChange: (event) => change((next) => {
-              next.userInsight ??= { enabled: true, workspaceIds: [] };
-              next.userInsight.allowMainSession = event.target.checked;
-            }),
-          }),
-          h('span', null, '允许 Superagent 主会话按需了解用户')),
-        h('p', { className: 'dl-assist-hint' },
-          config.userInsight?.allowMainSession !== data.config?.userInsight?.allowMainSession ? '待保存'
-            : config.userInsight?.allowMainSession === true
-              ? (status?.userInsight?.mainSessionToolVisible ? '工具已在主会话可用' : '等待主会话加载工具')
-              : '主会话工具已关闭'),
-        h('p', { className: 'dl-assist-hint' }, '使用已授权的 Gmail、勾选的工作区和桌面顶层名称。保存修改后生效。'),
-        ...insightWorkspaceChoices(h, status?.userInsight?.workspaces ?? [], config.userInsight?.workspaceIds ?? [], saving, change),
-        ...insightResults(h, status?.userInsight, dismissingInsight, dismissInsight)
-      ]),
-      h(MailFilterCard, null),
       /* 每日任务 */
       assistSection(h, 'schedule', '每日任务', '每 ' + config.attention.everyMinutes + ' 分钟 · ' + config.digest.at, [
         h('div', { className: 'dl-assist-grid' },
@@ -6172,8 +6599,8 @@ function AssistantPage() {
       ]),
 
       /* 数据源 */
-      assistSection(h, 'sources', '数据源', sourcesOn + '/6 路', [
-        h('p', { className: 'dl-assist-hint' }, '六路都只读、都不经过模型；关掉哪一路，它就不会出现在「需要注意」里。'),
+      assistSection(h, 'sources', '数据源', sourcesOn + '/' + PANEL_SOURCES.length + ' 路', [
+        h('p', { className: 'dl-assist-hint' }, '数据源都只读、都不经过模型；关掉哪一路，它就不会出现在「需要注意」里。'),
         h('div', { className: 'dl-assist-checks' },
           PANEL_SOURCES.map((source) => h('label', { key: source.id, className: 'dl-assist-check' },
             h('input', {
@@ -6731,10 +7158,10 @@ const CMD_ICON = { goal: 'i-goal', task: 'i-check', whisper: 'i-msg' };
    规矩。写成一张表而不是散在 if 里：以后加门类只要进这张表，不用再记一遍。 */
 const TAKEOVER_KINDS = new Set(['tab', 'attention', 'whisper', 'goal', 'task']);
 
-/** `{attention, history, index}` → 条目数组。顺序：视图 → 日期 → 需要注意 → 索引实体。 */
+/** `{attention, history, index, tabs}` → 条目数组。顺序：视图 → 日期 → 需要注意 → 索引实体。 */
 function cmdItemsOf(options) {
-  const { attention, history, index } = options ?? {};
-  const items = TABS.map((tab) => ({ id: 'tab:' + tab.id, kind: '视图', title: tab.label, icon: 'i-list' }));
+  const { attention, history, index, tabs = TABS } = options ?? {};
+  const items = tabs.map((tab) => ({ id: 'tab:' + tab.id, kind: '视图', title: tab.label, icon: 'i-list' }));
   if (Array.isArray(history)) {
     for (const day of history) {
       if (day === null || typeof day !== 'object') continue;
@@ -6937,26 +7364,26 @@ const RECOMMENDATIONS = [
   {
     id: 'brief',
     title: '每日优先事项简报',
-    desc: '每天早上从日程、待办和消息里整理最重要的几件事。',
-    prompt: '帮我整理今天最重要的几件事：从日程、待办和消息里挑出来，按优先级排好，说清每件为什么重要。',
+    desc: '每天早上从工作看板、待办和最近的对话里整理最重要的几件事。',
+    prompt: '帮我整理今天最重要的几件事：从工作看板、待办和最近的对话里挑出来，按优先级排好，说清每件为什么重要。',
   },
   {
-    id: 'mail',
-    title: '邮件今日速览',
-    desc: '把新邮件按需要回复、需要行动、等待结果和仅供了解分类。',
-    prompt: '把今天的新邮件过一遍，按「需要回复 / 需要行动 / 等待结果 / 仅供了解」四类整理给我，标出发件人和要点。',
+    id: 'board',
+    title: '工作看板盘点',
+    desc: '把工作看板里的进行中、待验收和需要拍板的事项按优先级整理。',
+    prompt: '帮我把现在的工作看板过一遍：进行中、待验收、需要我拍板的，按优先级列出来，并告诉我下一步该处理什么。',
   },
   {
-    id: 'await',
-    title: '待回复事项检查',
-    desc: '找出邮件和消息里仍需要你回复、确认或补材料的对话。',
-    prompt: '帮我找出邮件和消息里还需要我回复、确认或补材料的对话，按急的程度列出来。',
+    id: 'memory',
+    title: '记忆与知识回顾',
+    desc: '从最近的记忆卡、记忆宫殿和日记里回顾值得记住的变化和决定。',
+    prompt: '帮我回顾最近一周的记录和记忆，找出值得记住的变化、决定，以及还没闭环的事。',
   },
   {
-    id: 'meeting',
-    title: '今日会议准备',
-    desc: '提前整理今天重要会议的背景、议程和需要确认的问题。',
-    prompt: '今天我有哪些重要会议？提前帮我整理背景、议程，以及需要我确认的问题。',
+    id: 'skill',
+    title: '技能与连接器巡检',
+    desc: '查看技能、MCP 与 MSP 接入的状态，找出异常或可整理的地方。',
+    prompt: '帮我检查一下技能与连接器：哪些技能、MCP 和 MSP 接入在运行，哪些有异常，以及有什么值得整理的。',
   },
   {
     id: 'weekly',
@@ -8111,6 +8538,8 @@ function boardOf(body) {
 
 const WORK_TODO_STATUS = ['open', 'doing', 'done', 'dismissed'];
 const WORK_PERSIST_STATUS = ['active', 'paused', 'closed'];
+const WORK_TODO_LANES = ['attention', 'approval', 'agent'];
+const WORK_TODO_PRIORITIES = ['high', 'normal', 'low'];
 
 /** 挪进语义列时顺手改状态：看板上看到的列就是这条待办的状态。 */
 const WORK_COLUMN_STATUS = { todo: 'open', doing: 'doing', done: 'done' };
@@ -8132,9 +8561,29 @@ function workTodoRowsOf(value) {
       title,
       note: typeof raw.note === 'string' ? raw.note : '',
       status: raw.status,
+      /* 读的三件事：这条要不要打扰主人（lane）、有多急（priority）、什么时候到期（dueAt）。
+         少了它们，看板只是标题墙，agent 与人都没法排轻重。 */
+      lane: WORK_TODO_LANES.includes(raw.lane) ? raw.lane : 'agent',
+      priority: WORK_TODO_PRIORITIES.includes(raw.priority) ? raw.priority : 'normal',
+      ...(typeof raw.dueAt === 'string' && Number.isFinite(Date.parse(raw.dueAt)) ? { dueAt: raw.dueAt } : {}),
+      ...(typeof raw.updatedAt === 'string' && raw.updatedAt !== '' ? { updatedAt: raw.updatedAt } : {}),
       ...(typeof raw.column === 'string' && COLUMN_ID.test(raw.column) ? { column: raw.column } : {}),
+      ...(Array.isArray(raw.subtasks) && raw.subtasks.length > 0
+        ? {
+          subtasks: raw.subtasks.filter(item => item !== null && typeof item === 'object' && typeof item.id === 'string' && typeof item.title === 'string')
+            .map(item => ({
+              id: item.id, title: item.title,
+              ...(typeof item.note === 'string' && item.note !== '' ? { note: item.note } : {}),
+              done: item.done === true,
+            })),
+        }
+        : {}),
       version: Number.isInteger(raw.version) ? raw.version : 0,
     });
+    const row = rows[rows.length - 1];
+    if (Array.isArray(row.subtasks) && row.subtasks.length > 0) {
+      row.subtaskProgress = { done: row.subtasks.filter(item => item.done).length, total: row.subtasks.length };
+    }
   }
   return rows;
 }
@@ -8193,6 +8642,11 @@ function projectBoard(layout, todos, persists) {
     place({
       id: todo.id, kind: 'todo', title: todo.title, note: todo.note,
       status: todo.status, version: todo.version, column: todo.column,
+      lane: todo.lane, priority: todo.priority,
+      ...(todo.dueAt === undefined ? {} : { dueAt: todo.dueAt }),
+      ...(todo.updatedAt === undefined ? {} : { updatedAt: todo.updatedAt }),
+      ...(Array.isArray(todo.subtasks) && todo.subtasks.length > 0 ? { subtasks: todo.subtasks } : {}),
+      ...(todo.subtaskProgress === undefined ? {} : { subtaskProgress: todo.subtaskProgress }),
     });
   }
   for (const persist of persists) {
@@ -8227,6 +8681,75 @@ function countBoardCards(columns) {
   return total;
 }
 
+/** 到期显示：卡面只给 `MM-DD HH:mm`，过期加「已过期」由徽章色区分。坏值当没有。 */
+function dueStampOf(dueAt) {
+  if (typeof dueAt !== 'string' || dueAt === '') return '';
+  const ms = Date.parse(dueAt);
+  if (!Number.isFinite(ms)) return '';
+  const date = new Date(ms);
+  const pad = (value) => String(value).padStart(2, '0');
+  return pad(date.getMonth() + 1) + '-' + pad(date.getDate()) + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+}
+
+/** ISO → `<input type="datetime-local">` 的本地点分（不带秒与偏移，输入框只认这个）。 */
+function dueInputOf(dueAt) {
+  if (typeof dueAt !== 'string' || dueAt === '') return '';
+  const ms = Date.parse(dueAt);
+  if (!Number.isFinite(ms)) return '';
+  const date = new Date(ms);
+  const pad = (value) => String(value).padStart(2, '0');
+  return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate())
+    + 'T' + pad(date.getHours()) + ':' + pad(date.getMinutes());
+}
+
+/** 输入框的本地点分 → 带偏移的 ISO；清空 = null（服务把 null 当「没有排期」）。 */
+function isoFromDueInput(value) {
+  if (typeof value !== 'string' || value === '') return null;
+  const ms = Date.parse(value);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+/**
+ * 卡片徽章：谁该看（要你 / 待批 / agent）、多急（高优 / 低）、什么时候到期。
+ * 持久化卡不是待办，没有档位，只标「长期」。
+ */
+function cardBadgesOf(card) {
+  const badges = [];
+  if (card.kind === 'persist') {
+    badges.push({ key: 'p', label: '长期', tone: 'plain' });
+    return badges;
+  }
+  if (card.lane === 'attention') badges.push({ key: 'a', label: '要你', tone: 'warn' });
+  if (card.lane === 'approval') badges.push({ key: 'r', label: '待批', tone: 'danger' });
+  if (card.priority === 'high') badges.push({ key: 'h', label: '高优', tone: 'danger' });
+  if (card.priority === 'low') badges.push({ key: 'l', label: '低', tone: 'plain' });
+  if (Array.isArray(card.subtasks) && card.subtasks.length > 0) {
+    badges.push({ key: 's', label: '子待办 ' + card.subtasks.length, tone: 'plain' });
+  }
+  const stamp = dueStampOf(card.dueAt);
+  if (stamp !== '') {
+    const overdue = Date.parse(card.dueAt) < Date.now();
+    badges.push({ key: 'd', label: (overdue ? '已过期 ' : '到期 ') + stamp, tone: overdue ? 'danger' : 'accent' });
+  }
+  return badges;
+}
+
+/** 看板头汇总：要人 / 待批 / 高优 / 在做，数的是 open+doing 的待办，不含已完成的档案。 */
+function workSummaryOf(columns) {
+  const summary = { attention: 0, approval: 0, high: 0, doing: 0 };
+  for (const column of columns) {
+    for (const card of column.cards) {
+      if (card.kind === 'persist') continue;
+      if (card.status === 'done') continue;
+      if (card.lane === 'attention') summary.attention += 1;
+      if (card.lane === 'approval') summary.approval += 1;
+      if (card.priority === 'high') summary.high += 1;
+      if (card.status === 'doing') summary.doing += 1;
+    }
+  }
+  return summary;
+}
+
 /* ── 视图切换（看板 / 卡片）与分区收起 ──────────────────────────────────────
    偏好存本地；读不到（隐私模式、被禁用）就按默认，不挡住看板。 */
 const WORK_VIEW_KEY = 'dl.work.view';
@@ -8249,11 +8772,12 @@ function writeWorkView(view) {
   }
 }
 
-function readWorkFold(columnId) {
+function readWorkFold(columnId, fallback = false) {
   try {
-    return window.localStorage.getItem(WORK_FOLD_KEY + columnId) === '1';
+    const value = window.localStorage.getItem(WORK_FOLD_KEY + columnId);
+    return value === null ? fallback === true : value === '1';
   } catch {
-    return false;
+    return fallback === true;
   }
 }
 
@@ -8277,9 +8801,9 @@ function cardsOrderOf(columns) {
     .map((entry) => entry.column);
 }
 
-/** 卡片视图里只有「待办」与「已完成」可收起，其余分区常驻。 */
-function isFoldableColumn(column) {
-  return column.kind === 'todo' || column.kind === 'done';
+/** 工作看板所有分区都可收起；「已完成」默认收起（用户手动展开后按本地偏好）。 */
+function isFoldableColumn() {
+  return true;
 }
 
 /** 浏览器/Node 都有 `crypto.randomUUID`；没有就退回时间戳+随机串（仍满足 id 正则）。 */
@@ -8322,6 +8846,15 @@ function removeColumnFromBoard(columns, columnId) {
 
 function goalStatusOf(goal) {
   return GOAL_STATUS[goal.status] === undefined ? GOAL_STATUS.unknown : GOAL_STATUS[goal.status];
+}
+
+/** 工作页的目标顺序：active → paused → blocked → done；同状态保持原顺序。
+    默认选中的目标必须是还在跑的，而不是库里的第一条（旧目标可能先建、已 paused）。 */
+const GOAL_ORDER = { active: 0, paused: 1, blocked: 2, done: 3 };
+function orderedGoals(rows) {
+  return rows
+    .slice()
+    .sort((left, right) => (GOAL_ORDER[left.status] ?? 9) - (GOAL_ORDER[right.status] ?? 9));
 }
 
 /** 目标详情：母版 `.det-card`（卡头动作段 → 标题与元信息 → 成功条件 → 推进表单）。
@@ -8555,72 +9088,58 @@ function renderBoardSkeleton(h, cardsView) {
       h('span', { className: 'wk-skel-line' }))));
 }
 
-/** 一张卡片：默认是标题 + 备注摘要；点开就地变成编辑器（标题/备注/移列/删除）。 */
-function renderBoardCard(h, card, column, index, position, ctx) {
-  if (ctx.editingCard !== null && ctx.editingCard.id === card.id) {
-    return h('div', {
-      key: card.id, className: 'wk-card is-editing' + (ctx.cardsView ? ' wk-card--lg' : ''), 'data-dl': 'board-card', 'data-card': card.id,
-      'data-kind': card.kind,
-      onKeyDown: (event) => {
-        if (event === null || typeof event !== 'object') return;
-        if (event.key !== 'Escape' && event.key !== 'Esc') return;
-        if (typeof event.preventDefault === 'function') event.preventDefault();
-        ctx.closeEditor();
-      },
-    },
-    h('label', { className: 'wk-field' },
-      h('span', null, '标题'),
-      h('input', {
-        id: 'card-editor-title', type: 'text', 'data-autofocus': true,
-        value: ctx.editingCard.title, maxLength: 200,
-        onChange: (event) => ctx.patchEditing({ title: event.target.value }),
-      })),
-    /* 持久化的第二段是「到点做什么」，不是备注：它不是给人看的注脚，是醒来时要执行的那句话。 */
-    ctx.editingCard.kind === 'persist'
-      ? h('label', { className: 'wk-field' },
-        h('span', null, '到点要它做什么'),
-        h('textarea', {
-          value: ctx.editingCard.instruction, maxLength: 2000, rows: 3,
-          onChange: (event) => ctx.patchEditing({ instruction: event.target.value }),
-        }))
-      : h('label', { className: 'wk-field' },
-        h('span', null, '备注'),
-        h('textarea', {
-          value: ctx.editingCard.note, maxLength: 1000, rows: 2,
-          onChange: (event) => ctx.patchEditing({ note: event.target.value }),
-        })),
-    ctx.cardError === null ? null : h('p', { className: 'wk-error', role: 'alert' }, ctx.cardError),
-    h('div', { className: 'wk-edit-actions' },
-      h('button', { type: 'button', className: 'btn btn--primary btn--compact', disabled: ctx.busy !== '', onClick: ctx.saveCard }, ctx.busy === 'board' ? '…' : '保存'),
-      h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.closeEditor }, '取消')),
-    h('div', { className: 'wk-edit-actions wk-edit-secondary' },
-      /* 持久化只有「持久化」那一列，没有挪列这回事。 */
-      ctx.editingCard.kind === 'persist' ? null : h('button', {
-        type: 'button', className: 'btn btn--ghost btn--compact',
-        'aria-label': '移到上一列', title: position.first ? '已经在第一列' : '移到上一列',
-        disabled: ctx.busy !== '' || position.first, onClick: () => ctx.moveCard(card.id, -1),
-      }, '← 移列'),
-      ctx.editingCard.kind === 'persist' ? null : h('button', {
-        type: 'button', className: 'btn btn--ghost btn--compact',
-        'aria-label': '移到下一列', title: position.last ? '已经在最后一列' : '移到下一列',
-        disabled: ctx.busy !== '' || position.last, onClick: () => ctx.moveCard(card.id, 1),
-      }, '移列 →'),
-      ctx.confirmDelete
-        ? null
-        : h('button', {
-          type: 'button', className: 'btn btn--ghost btn--compact wk-danger-text',
-          disabled: ctx.busy !== '', onClick: ctx.askDelete,
-        }, ctx.editingCard.kind === 'persist' ? '收起这条' : '删除卡片')),
-    ctx.confirmDelete
-      ? h('div', { className: 'wk-confirm' },
-        h('span', { className: 'wk-confirm-text' },
-          (ctx.editingCard.kind === 'persist' ? '收起「' : '删除「') + ctx.editingCard.title.slice(0, 24) + '」？'),
-        h('button', {
-          type: 'button', className: 'btn btn--danger btn--compact', disabled: ctx.busy !== '', onClick: ctx.deleteCard,
-        }, ctx.editingCard.kind === 'persist' ? '真的收起' : '真的删除'),
-        h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.cancelDelete }, '取消'))
-      : null);
+/** 拖到卡片上时判落点：指针在卡片上半插在它前面（index），下半插在后面（index + 1）。
+    拿不到 rect 或 clientY（测试里的假事件）就退回 index + 1，与拖到列的空白处一致。 */
+function dropIndexFromEvent(event, index) {
+  const at = Number.isInteger(index) && index >= 0 ? index : 0;
+  const after = at + 1;
+  if (event === null || typeof event !== 'object') return after;
+  const node = event.currentTarget;
+  if (node === null || typeof node !== 'object' || typeof node.getBoundingClientRect !== 'function') return after;
+  const rect = node.getBoundingClientRect();
+  if (rect === null || typeof rect !== 'object') return after;
+  const middle = (Number(rect.top) + Number(rect.bottom)) / 2;
+  const y = Number(event.clientY);
+  if (!Number.isFinite(middle) || !Number.isFinite(y)) return after;
+  return y < middle ? at : after;
+}
+
+/* 拖到看板横向边缘时用 rAF 推 scrollLeft：列多了以后，拖到最右边的列就没法再往右放。 */
+let edgeScrollFrame = 0;
+function stopEdgeScroll() {
+  if (edgeScrollFrame !== 0 && typeof cancelAnimationFrame === 'function') cancelAnimationFrame(edgeScrollFrame);
+  edgeScrollFrame = 0;
+}
+function scrollableAncestor(node) {
+  let current = node;
+  while (current !== null && current !== undefined && typeof current === 'object') {
+    if (typeof current.scrollWidth === 'number' && typeof current.clientWidth === 'number'
+      && current.scrollWidth > current.clientWidth && typeof current.scrollLeft === 'number') return current;
+    current = current.parentElement;
   }
+  return null;
+}
+function edgeScrollFrom(event) {
+  const container = scrollableAncestor(event?.currentTarget);
+  if (container === null) { stopEdgeScroll(); return; }
+  const rect = typeof event.currentTarget.getBoundingClientRect === 'function' ? event.currentTarget.getBoundingClientRect() : null;
+  const x = Number(event?.clientX);
+  if (rect === null || !Number.isFinite(x)) { stopEdgeScroll(); return; }
+  const edge = 56;
+  const direction = x < Number(rect.left) + edge ? -1 : x > Number(rect.right) - edge ? 1 : 0;
+  stopEdgeScroll();
+  if (direction === 0 || typeof requestAnimationFrame !== 'function') return;
+  const step = 16 * direction;
+  const tick = () => {
+    const max = container.scrollWidth - container.clientWidth;
+    container.scrollLeft = Math.min(max, Math.max(0, container.scrollLeft + step));
+    edgeScrollFrame = requestAnimationFrame(tick);
+  };
+  edgeScrollFrame = requestAnimationFrame(tick);
+}
+
+/** 一张卡片：标题 + 备注摘要；点开由 WorkView 挂到 DailyDialog 里编辑。 */
+function renderBoardCard(h, card, column, index, ctx) {
   return h('div', {
     key: card.id,
     className: 'wk-card' + (ctx.cardsView ? ' wk-card--lg' : '') + (ctx.dragCardId === card.id ? ' is-dragging' : ''),
@@ -8653,18 +9172,205 @@ function renderBoardCard(h, card, column, index, position, ctx) {
         if (typeof event.preventDefault === 'function') event.preventDefault();
         if (typeof event.stopPropagation === 'function') event.stopPropagation();
       }
-      ctx.onDragOver(column.id, index);
+      ctx.onDragOver(column.id, dropIndexFromEvent(event, index), event);
     },
     onDrop: (event) => {
       if (event !== null && typeof event === 'object') {
         if (typeof event.preventDefault === 'function') event.preventDefault();
         if (typeof event.stopPropagation === 'function') event.stopPropagation();
       }
-      ctx.onDrop(column.id, index);
+      ctx.onDrop(column.id, Number.isInteger(ctx.dropIndex) && ctx.dropIndex >= 0 ? ctx.dropIndex : index);
     },
   },
   h('span', { className: 'wk-card-title' }, card.title),
-  card.note === '' ? null : h('span', { className: 'wk-card-note' }, card.note));
+  (() => {
+    const badges = cardBadgesOf(card);
+    return badges.length === 0 ? null : h('span', { className: 'wk-card-badges' },
+      badges.map((badge) => h('span', {
+        key: badge.key, className: 'badge badge--' + badge.tone + ' wk-card-badge',
+      }, badge.label)));
+  })(),
+  card.note === '' ? null : h('span', { className: 'wk-card-note' }, card.note),
+  (() => {
+    const subtasks = Array.isArray(card.subtasks) ? card.subtasks : [];
+    if (subtasks.length === 0) return null;
+    const done = subtasks.filter(item => item.done).length;
+    const percent = Math.round((done / subtasks.length) * 100);
+    const row = (item) => h('li', { key: item.id, className: 'wk-subtask' + (item.done ? ' is-done' : '') },
+      h('label', { className: 'wk-subtask-check' },
+        h('input', {
+          type: 'checkbox', checked: item.done,
+          onChange: () => ctx.toggleSubtask(card.id, item.id),
+          onClick: (event) => { if (typeof event.stopPropagation === 'function') event.stopPropagation(); },
+        }),
+        h('span', { className: 'wk-subtask-title' }, item.title)),
+      item.note === undefined ? null : h('span', { className: 'wk-subtask-note' }, item.note));
+    const progress = h('span', { className: 'wk-card-progress' },
+      h('span', { className: 'wk-progress-track', 'aria-hidden': 'true' },
+        h('span', { className: 'wk-progress-fill', style: { width: percent + '%' } })),
+      h('span', null, done + '/' + subtasks.length));
+    if (ctx.cardsView === true) {
+      return h(React.Fragment, null, progress,
+        h('details', {
+          className: 'wk-subtasks', open: true,
+          onClick: (event) => { if (typeof event.stopPropagation === 'function') event.stopPropagation(); },
+        },
+        h('summary', null, '子待办 ' + done + '/' + subtasks.length),
+        h('ul', null, subtasks.map(row))));
+    }
+    const preview = subtasks.slice(0, 3);
+    const rest = subtasks.slice(3);
+    return h(React.Fragment, null, progress,
+      h('ul', {
+        className: 'wk-subtask-preview',
+        onClick: (event) => { if (typeof event.stopPropagation === 'function') event.stopPropagation(); },
+      }, preview.map(row)),
+      rest.length === 0 ? null : h('details', {
+        className: 'wk-subtasks',
+        onClick: (event) => { if (typeof event.stopPropagation === 'function') event.stopPropagation(); },
+      },
+      h('summary', null, '还有 ' + rest.length + ' 项'),
+      h('ul', null, rest.map(row))));
+  })());
+}
+
+/** 编辑器里的子待办段：勾选/标题/说明/新增/删除；保存时整组提交。 */
+function renderSubtaskEditor(h, card, ctx) {
+  const subtasks = Array.isArray(card.subtasks) ? card.subtasks : [];
+  return h('div', { className: 'wk-field wk-subtasks-edit' },
+    h('span', null, '子待办（' + subtasks.length + '）'),
+    ...subtasks.map((item, index) => h('div', { className: 'wk-subtask-edit', key: item.id ?? 'new-' + index },
+      h('input', {
+        type: 'checkbox', checked: item.done === true, title: '完成',
+        onChange: () => ctx.patchSubtask(index, { done: item.done !== true }),
+      }),
+      h('input', {
+        type: 'text', value: item.title ?? '', maxLength: 200, placeholder: '子待办标题',
+        onChange: (event) => ctx.patchSubtask(index, { title: event.target.value }),
+      }),
+      h('button', {
+        type: 'button', className: 'btn btn--ghost btn--compact wk-danger-text',
+        title: '删除子待办', onClick: () => ctx.removeSubtask(index),
+      }, '删除'),
+      h('details', { className: 'wk-subtask-note-edit' },
+        h('summary', null, '说明'),
+        h('textarea', {
+          value: item.note ?? '', maxLength: 1000, rows: 2, placeholder: '说明（可选）',
+          onChange: (event) => ctx.patchSubtask(index, { note: event.target.value }),
+        })))),
+    h('button', {
+      type: 'button', className: 'btn btn--secondary btn--compact', onClick: ctx.addSubtask,
+    }, '+ 添加子待办'));
+}
+
+/**
+ * 卡片编辑器内容：挂在 DailyDialog 的遮罩层里，不再挤进 230px 的列。
+ * 标题、优先级 / 谁看 / 到期、备注或持久化指令、保存 / 取消、决策与删除都在这。
+ */
+function renderCardEditor(h, ctx) {
+  const card = ctx.editingCard;
+  const column = ctx.editorColumn ?? { title: '' };
+  return h('div', { className: 'wk-card-editor' },
+    h('p', { className: 'wk-editor-sub', title: card.title }, card.title),
+    h('label', { className: 'wk-field' },
+      h('span', null, '标题'),
+      h('input', {
+        id: 'card-editor-title', type: 'text', 'data-autofocus': true,
+        value: card.title, maxLength: 200,
+        onChange: (event) => ctx.patchEditing({ title: event.target.value }),
+      })),
+    /* 分区下拉：列出全部分区（含已完成与自定义列）；选当前列不做动作（moveCardTo 自带判重与报错）。 */
+    card.kind === 'persist'
+      ? null
+      : h('label', { className: 'wk-field' },
+        h('span', null, '分区'),
+        h('select', {
+          value: column.id ?? '', 'aria-label': '分区', disabled: ctx.busy !== '',
+          onChange: (event) => {
+            const target = (ctx.columns ?? []).find((item) => item.id === event.target.value);
+            if (target !== undefined) void ctx.moveCardTo(card.id, target);
+          },
+        },
+        ...(ctx.columns ?? []).map((item) => h('option', { key: item.id, value: item.id }, item.title)))),
+    card.kind === 'persist'
+      ? h('label', { className: 'wk-field' },
+        h('span', null, '到点要它做什么'),
+        h('textarea', {
+          value: card.instruction, maxLength: 2000, rows: 3,
+          onChange: (event) => ctx.patchEditing({ instruction: event.target.value }),
+        }))
+      : h('div', { className: 'wk-field-row' },
+        h('label', { className: 'wk-field' },
+          h('span', null, '优先级'),
+          h('select', {
+            value: card.priority ?? 'normal',
+            onChange: (event) => ctx.patchEditing({ priority: event.target.value }),
+          },
+          h('option', { value: 'high' }, '高'),
+          h('option', { value: 'normal' }, '普通'),
+          h('option', { value: 'low' }, '低'))),
+        h('label', { className: 'wk-field' },
+          h('span', null, '谁看'),
+          h('select', {
+            value: card.lane ?? 'agent',
+            title: 'attention：要我看（进 Today）；approval：等我拍板；agent：agent 自己办，不打扰',
+            onChange: (event) => ctx.patchEditing({ lane: event.target.value }),
+          },
+          h('option', { value: 'attention' }, '要我看'),
+          h('option', { value: 'approval' }, '等我拍板'),
+          h('option', { value: 'agent' }, 'agent 自己办'))),
+        h('label', { className: 'wk-field' },
+          h('span', null, '到期'),
+          h('input', {
+            type: 'datetime-local', value: dueInputOf(card.dueAt),
+            onChange: (event) => ctx.patchEditing({ dueAt: isoFromDueInput(event.target.value) }),
+          }))),
+    card.kind === 'persist'
+      ? null
+      : h('label', { className: 'wk-field' },
+        h('span', null, '备注'),
+        h('textarea', {
+          value: card.note, maxLength: 1000, rows: 3,
+          onChange: (event) => ctx.patchEditing({ note: event.target.value }),
+        })),
+    card.kind === 'persist' ? null : renderSubtaskEditor(h, card, ctx),
+    ctx.cardError === null ? null : h('p', { className: 'wk-error', role: 'alert' }, ctx.cardError),
+    h('div', { className: 'wk-edit-actions wk-edit-primary' },
+      h('button', {
+        type: 'button', className: 'btn btn--primary btn--compact', disabled: ctx.busy !== '', onClick: ctx.saveCard,
+      }, ctx.busy === 'board' ? '…' : '保存'),
+      h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.closeEditor }, '取消')),
+    h('div', { className: 'wk-edit-actions wk-edit-secondary' },
+      card.kind === 'persist' || ctx.confirmDelete || ctx.confirmDismiss
+        ? null
+        : h('button', {
+          type: 'button', className: 'btn btn--ghost btn--compact',
+          disabled: ctx.busy !== '', onClick: ctx.askDismiss,
+        }, '放下这条'),
+      ctx.confirmDelete
+        ? null
+        : h('button', {
+          type: 'button', className: 'btn btn--ghost btn--compact wk-danger-text',
+          disabled: ctx.busy !== '', onClick: ctx.askDelete,
+        }, card.kind === 'persist' ? '收起这条' : '删除卡片')),
+    ctx.confirmDelete
+      ? h('div', { className: 'wk-confirm' },
+        h('span', { className: 'wk-confirm-text' },
+          (card.kind === 'persist' ? '收起「' : '删除「') + card.title.slice(0, 24) + '」？'),
+        h('button', {
+          type: 'button', className: 'btn btn--danger btn--compact', disabled: ctx.busy !== '', onClick: ctx.deleteCard,
+        }, card.kind === 'persist' ? '真的收起' : '真的删除'),
+        h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.cancelDelete }, '取消'))
+      : null,
+    ctx.confirmDismiss
+      ? h('div', { className: 'wk-confirm' },
+        h('span', { className: 'wk-confirm-text' },
+          '放下「' + card.title.slice(0, 24) + '」？不再出现在看板，档案仍留在待办库里。'),
+        h('button', {
+          type: 'button', className: 'btn btn--secondary btn--compact', disabled: ctx.busy !== '', onClick: ctx.dismissCard,
+        }, '真的放下'),
+        h('button', { type: 'button', className: 'btn btn--ghost btn--compact', onClick: ctx.cancelDismiss }, '取消'))
+      : null);
 }
 
 /** 一列：列头（语义点 + 标题 + 张数 + 加卡/编辑列）+ 卡片 + 列底加卡。
@@ -8674,9 +9380,8 @@ function renderBoardColumn(h, column, columnIndex, ctx) {
   const editing = ctx.editingColumn !== null && ctx.editingColumn.id === column.id;
   const adding = ctx.addingCard === column.id;
   const full = column.cards.length >= BOARD_MAX_CARDS;
-  const collapsible = cardsView && isFoldableColumn(column);
-  const folded = collapsible && ctx.isFolded(column.id);
-  const position = { first: columnIndex === 0, last: columnIndex === ctx.displayColumns.length - 1 };
+  const collapsible = isFoldableColumn(column);
+  const folded = collapsible && ctx.isFolded(column.id, column.kind === 'done');
   return h('section', {
     key: column.id,
     className: 'wk-col' + (cardsView ? ' wk-col--cards' : '') + (ctx.dropColumnId === column.id ? ' is-drop' : ''),
@@ -8685,12 +9390,12 @@ function renderBoardColumn(h, column, columnIndex, ctx) {
     onDragOver: (event) => {
       if (folded) return;
       if (event !== null && typeof event === 'object' && typeof event.preventDefault === 'function') event.preventDefault();
-      ctx.onDragOver(column.id, column.cards.length);
+      ctx.onDragOver(column.id, column.cards.length, event);
     },
     onDrop: (event) => {
       if (folded) return;
       if (event !== null && typeof event === 'object' && typeof event.preventDefault === 'function') event.preventDefault();
-      ctx.onDrop(column.id, column.cards.length);
+      ctx.onDrop(column.id, Number.isInteger(ctx.dropIndex) && ctx.dropIndex >= 0 ? ctx.dropIndex : column.cards.length);
     },
   },
   h('div', { className: 'wk-col-head' },
@@ -8700,7 +9405,7 @@ function renderBoardColumn(h, column, columnIndex, ctx) {
         'aria-expanded': folded ? 'false' : 'true',
         'aria-label': (folded ? '展开「' : '收起「') + column.title + '」',
         title: folded ? '展开' : '收起',
-        onClick: () => ctx.toggleFold(column.id),
+        onClick: () => ctx.toggleFold(column.id, column.kind === 'done'),
       }, icon('i-chev', 12))
       : null,
     h('span', { className: 'wk-col-dot', 'data-kind': column.kind, 'aria-hidden': 'true' }),
@@ -8734,7 +9439,7 @@ function renderBoardColumn(h, column, columnIndex, ctx) {
             : null))
       : null,
     h('div', { className: 'wk-cards' },
-      column.cards.map((card, index) => renderBoardCard(h, card, column, index, position, ctx))),
+      column.cards.map((card, index) => renderBoardCard(h, card, column, index, ctx))),
     adding
       ? h('div', { className: 'wk-add-form' },
         h('input', {
@@ -8778,10 +9483,19 @@ function renderBoardColumn(h, column, columnIndex, ctx) {
       }, full ? null : icon('i-plus', 12), full ? '已满 200 张卡片' : '添加卡片')));
 }
 
-/** 看板头卡：目标原话 + 目标状态 + 完成条件条数 + 卡片总数 + 视图切换 + 目标详情入口。 */
+/** 看板头卡：目标原话 + 目标状态 + 完成条件条数 + 卡片总数 + 要人/待批汇总 + 视图切换 + 目标详情入口。 */
 function renderBoardHeader(h, goal, ctx) {
   const status = goalStatusOf(goal);
   const cards = ctx.boardReady ? countBoardCards(ctx.columns) : null;
+  const summary = ctx.boardReady ? workSummaryOf(ctx.columns) : null;
+  const summaryBits = summary === null
+    ? []
+    : [
+      summary.attention > 0 ? h('span', { key: 'sum-a', className: 'wk-sum wk-sum--warn' }, '要你 ' + summary.attention) : null,
+      summary.approval > 0 ? h('span', { key: 'sum-r', className: 'wk-sum wk-sum--danger' }, '待批 ' + summary.approval) : null,
+      summary.high > 0 ? h('span', { key: 'sum-h', className: 'wk-sum' }, '高优 ' + summary.high) : null,
+      summary.doing > 0 ? h('span', { key: 'sum-d', className: 'wk-sum' }, '在做 ' + summary.doing) : null,
+    ].filter((node) => node !== null);
   return h('div', { className: 'wk-head panel', 'data-dl': 'board-head' },
     h('div', { className: 'wk-head-main' },
       h('h2', { className: 'wk-title', title: goal.statement }, goal.statement),
@@ -8790,7 +9504,8 @@ function renderBoardHeader(h, goal, ctx) {
         h('span', null, '完成条件 ' + goal.successCriteria.length + ' 条'),
         h('span', null, cards === null
           ? (ctx.boardFailed ? '看板没读到' : '看板读取中…')
-          : cards + ' 张卡片'))),
+          : cards + ' 张卡片'),
+        ...summaryBits)),
     h('div', { className: 'wk-head-actions' },
       /* 视图切换只改怎么看，不改数据：看板是横向 Trello 列，卡片是纵向大卡。 */
       h('div', { className: 'wk-view', role: 'group', 'aria-label': '看板视图' },
@@ -8811,9 +9526,22 @@ function renderBoardHeader(h, goal, ctx) {
         onClick: ctx.startAddColumn,
       }, icon('i-plus', 12), ctx.columns.length >= BOARD_MAX_COLUMNS ? '已满 12 个分区' : '添加分区'),
       h('button', {
+        type: 'button', className: 'btn btn--ghost btn--compact wk-danger-text', id: 'btn-work-delete-goal',
+        disabled: ctx.busy !== '', title: '删除目标、它的看板和卡片；删除前先备份',
+        onClick: ctx.deleteGoal,
+      }, ctx.confirmDeleteGoal ? '确认彻底删除' : '删除目标'),
+      h('button', {
         type: 'button', className: 'btn btn--secondary btn--compact', id: 'btn-work-goal-detail',
         onClick: ctx.openDetail,
-      }, '目标详情')));
+      }, '目标详情'),
+      typeof ctx.onAsk === 'function'
+        ? h('button', {
+          type: 'button', className: 'btn btn--ghost btn--compact', id: 'btn-work-ask-focus',
+          title: '把问题填进左栏；发不发还是你按',
+          onClick: () => ctx.onAsk('用工作看板（daily_board）或 assistant_todo 看一下目标「' + goal.statement
+            + '」今天该推进什么：按轻重缓急给 3 条建议，说明哪些要我看、哪些你自己做。'),
+        }, icon('i-spark', 13), '今天推进什么？')
+        : null));
 }
 
 /** 列区末尾的「添加分区 / 满 12 个」控件；看板与卡片两个视图共用。 */
@@ -8920,6 +9648,7 @@ function WorkView(props) {
   const { createElement: h, useState, useEffect, useRef } = useReact();
   const { view, refresh } = useAssistPage(fetchWorkState);
   const [selectedId, setSelectedId] = useState('');
+  const [confirmDeleteGoal, setConfirmDeleteGoal] = useState(false);
   const [workView, setWorkView] = useState(readWorkView());
   const [folded, setFolded] = useState({});
   const [board, setBoard] = useState({ state: 'idle', data: null, error: null });
@@ -8942,6 +9671,8 @@ function WorkView(props) {
   const [cardError, setCardError] = useState(null);
   const [editingCard, setEditingCard] = useState(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  /* 「不做」与「删掉」分开：放下只改状态、档案留在库里；删除是真的摘掉。 */
+  const [confirmDismiss, setConfirmDismiss] = useState(false);
   const [editingColumn, setEditingColumn] = useState(null);
   const [columnError, setColumnError] = useState(null);
   const [addingColumn, setAddingColumn] = useState(false);
@@ -8955,6 +9686,8 @@ function WorkView(props) {
   const lastCardId = useRef('');
 
   const rows = view.state === 'ready' && view.data !== null ? view.data.goals : [];
+  /* 旧目标（E7 验收）先建、已 paused；工作页默认应落在还在跑的 DIVA 目标上。 */
+  const orderedRows = orderedGoals(rows);
   const schedules = view.state === 'ready' && view.data !== null ? view.data.schedules : [];
   const adapter = view.state === 'ready' && view.data !== null ? view.data.adapter : '';
   const loading = view.state === 'loading';
@@ -8971,17 +9704,22 @@ function WorkView(props) {
   );
   const columns = projected.columns;
   const visibleColumns = workView === 'cards' ? cardsOrderOf(columns) : columns;
+  /* 卡片编辑器挂在遮罩层里：先找到它当前所在列（分区下拉的 value 要用）。 */
+  const editorFound = editingCard === null ? null : cardInColumns(columns, editingCard.id);
+  const editorColumn = editorFound?.column ?? { id: '', title: '', kind: 'custom' };
   const goal = openId === null ? null : rows.find((item) => item.id === openId) ?? null;
-  const goalIdsKey = rows.map((item) => item.id).join('|');
+  const goalIdsKey = orderedRows.map((item) => item.id).join('|');
 
   /* 默认选中：列表变了也只在「当前没选 / 选的没了」时换，不打断用户。
      `focus` 从任务页跳进来时优先选它（由下面的 effect 落选中状态）。 */
   useEffect(() => {
-    if (rows.length === 0) {
+    if (orderedRows.length === 0) {
       if (selectedId !== '') setSelectedId('');
       return;
     }
-    if (selectedId === '' || !rows.some((item) => item.id === selectedId)) setSelectedId(rows[0].id);
+    if (selectedId === '' || !orderedRows.some((item) => item.id === selectedId)) {
+      setSelectedId(orderedRows[0].id);
+    }
   }, [goalIdsKey]);
 
   /* 选中目标 → 读它的看板。切目标时先保留旧板过渡成 loading，避免闪一屏空态。
@@ -8997,6 +9735,7 @@ function WorkView(props) {
     setCardError(null);
     setEditingCard(null);
     setConfirmDelete(false);
+    setConfirmDismiss(false);
     setEditingColumn(null);
     setColumnError(null);
     setConfirmColumnDelete(false);
@@ -9147,6 +9886,7 @@ function WorkView(props) {
     setWorkView(next);
     setEditingCard(null);
     setConfirmDelete(false);
+    setConfirmDismiss(false);
     setCardError(null);
     setAddingCard(null);
     setCardDraft('');
@@ -9162,10 +9902,10 @@ function WorkView(props) {
   };
 
   /* 收起是偏好：按列 id 记在本地，刷新后待办/已完成还照旧收起。 */
-  const isFolded = (columnId) => (folded[columnId] !== undefined ? folded[columnId] : readWorkFold(columnId));
+  const isFolded = (columnId, fallback = false) => (folded[columnId] !== undefined ? folded[columnId] : readWorkFold(columnId, fallback));
 
-  const toggleFold = (columnId) => {
-    const next = !isFolded(columnId);
+  const toggleFold = (columnId, fallback = false) => {
+    const next = !isFolded(columnId, fallback);
     writeWorkFold(columnId, next);
     setFolded((previous) => ({ ...previous, [columnId]: next }));
   };
@@ -9201,6 +9941,25 @@ function WorkView(props) {
     return false;
   };
 
+  /* 删除目标是不可逆的：第一次只进入确认态，第二次才真的删（并先备份）。 */
+  const deleteGoal = async () => {
+    const target = selectedGoal;
+    if (target === null || busy !== '') return;
+    if (!confirmDeleteGoal) { setConfirmDeleteGoal(true); return; }
+    setBusy(target.id + ':delete');
+    const reply = await assistCall('/goals', { action: 'delete', id: target.id, confirm: target.id });
+    setBusy('');
+    setConfirmDeleteGoal(false);
+    if (reply.ok !== true) {
+      setNote({ tone: 'bad', text: '目标没删成：' + (reply.message ?? '未知原因') });
+      return;
+    }
+    setNote({ tone: 'ok', text: '已彻底删除目标：' + target.statement.slice(0, 30) });
+    setOpenId(null);
+    setSelectedId('');
+    refreshAll();
+  };
+
   const startAddCard = (columnId) => {
     setAddingCard(columnId);
     setCardDraft('');
@@ -9232,6 +9991,7 @@ function WorkView(props) {
     if (reply.code !== 'version_conflict') return;
     setEditingCard(null);
     setConfirmDelete(false);
+    setConfirmDismiss(false);
     setNote({ tone: 'warn', text: '这条刚被别处改过：已按最新版本重读，请再打开一次。' });
     refresh();
   };
@@ -9284,10 +10044,14 @@ function WorkView(props) {
     setEditingCard({
       id: card.id, kind: card.kind, version: card.version,
       title: card.title, note: card.note,
+      lane: card.lane ?? 'agent', priority: card.priority ?? 'normal',
+      ...(card.dueAt === undefined ? {} : { dueAt: card.dueAt }),
+      ...(Array.isArray(card.subtasks) ? { subtasks: card.subtasks } : {}),
       /* 持久化的第二条文字是 instruction；后端没有「备注」这个字段。 */
       instruction: card.kind === 'persist' ? card.note : '',
     });
     setConfirmDelete(false);
+    setConfirmDismiss(false);
     setCardError(null);
     setAddingCard(null);
     setEditingColumn(null);
@@ -9297,10 +10061,22 @@ function WorkView(props) {
   const closeEditor = () => {
     setEditingCard(null);
     setConfirmDelete(false);
+    setConfirmDismiss(false);
     setCardError(null);
   };
 
   const patchEditing = (patch) => setEditingCard((previous) => (previous === null ? previous : { ...previous, ...patch }));
+  const patchSubtask = (index, patch) => setEditingCard((previous) => {
+    if (previous === null) return previous;
+    const subtasks = (Array.isArray(previous.subtasks) ? previous.subtasks : []).map((item, at) => (at === index ? { ...item, ...patch } : item));
+    return { ...previous, subtasks };
+  });
+  const addSubtask = () => setEditingCard((previous) => (previous === null
+    ? previous
+    : { ...previous, subtasks: [...(Array.isArray(previous.subtasks) ? previous.subtasks : []), { title: '', note: '', done: false }] }));
+  const removeSubtask = (index) => setEditingCard((previous) => (previous === null
+    ? previous
+    : { ...previous, subtasks: (Array.isArray(previous.subtasks) ? previous.subtasks : []).filter((_, at) => at !== index) }));
 
   const saveCard = async () => {
     if (editingCard === null || busy !== '') return;
@@ -9310,6 +10086,16 @@ function WorkView(props) {
       return;
     }
     let reply;
+    /* 只有这条卡真的有 subtasks 字段时才整组提交；旧卡/旧客户端不碰它。
+       空标题行不落盘；有字段但清空则显式 []，让服务端删子项。 */
+    const editedSubtasks = (Array.isArray(editingCard.subtasks) ? editingCard.subtasks : [])
+      .map(item => ({
+        ...(typeof item.id === 'string' && item.id !== '' ? { id: item.id } : {}),
+        title: String(item.title ?? '').trim(),
+        ...(String(item.note ?? '').trim() === '' ? {} : { note: String(item.note).trim() }),
+        done: item.done === true,
+      }))
+      .filter(item => item.title !== '');
     if (editingCard.kind === 'persist') {
       const instruction = (editingCard.instruction ?? '').trim();
       if (instruction === '') {
@@ -9323,7 +10109,14 @@ function WorkView(props) {
     } else {
       reply = await writeCard('todo', {
         action: 'update', id: editingCard.id, expectedVersion: editingCard.version,
-        input: { title, note: editingCard.note.trim() },
+        input: {
+          title,
+          note: editingCard.note.trim(),
+          lane: editingCard.lane ?? 'agent',
+          priority: editingCard.priority ?? 'normal',
+          dueAt: editingCard.dueAt ?? null,
+          ...(Array.isArray(editingCard.subtasks) ? { subtasks: editedSubtasks } : {}),
+        },
       });
     }
     if (reply.ok !== true) {
@@ -9333,7 +10126,7 @@ function WorkView(props) {
     setCardError(null);
     closeEditor();
     refresh();
-  };
+  };;
 
   /* 删待办是真删（`remove`）；收起持久化只改状态（`close`），记录留在库里可查。 */
   const deleteCard = async () => {
@@ -9350,10 +10143,28 @@ function WorkView(props) {
     refresh();
   };
 
+  /* 「不做」只搁置：状态改 dismissed、档案留在库里。与删除分开，误点可解释。 */
+  const dismissCard = async () => {
+    if (editingCard === null || busy !== '' || editingCard.kind === 'persist') return;
+    const reply = await writeCard('todo', {
+      action: 'dismiss', id: editingCard.id, expectedVersion: editingCard.version,
+    });
+    if (reply.ok !== true) {
+      failCard(reply);
+      return;
+    }
+    setCardError(null);
+    setNote({ tone: 'ok', text: '已放下：「' + editingCard.title.slice(0, 24) + '」不再出现在看板，档案还在待办库里。' });
+    closeEditor();
+    refresh();
+  };
+
   /* 挪一张待办：进语义列顺手改状态（看到的列就是它的状态），进自定义列只改归位。 */
-  const moveCardTo = async (cardId, target) => {
+  const moveCardTo = async (cardId, target, position) => {
     const found = cardInColumns(columns, cardId);
-    if (found === null || found.column.id === target.id) return;
+    const sameColumn = found !== null && found.column.id === target.id;
+    /* 同列拖拽只有给了落点才有意义（重排）；没给就保持「不挪」的旧行为。 */
+    if (found === null || (sameColumn && !Number.isInteger(position))) return;
     if (found.card.kind === 'persist') {
       setCardError('持久化不挪列：它就是「持久化」那一列。');
       return;
@@ -9365,7 +10176,11 @@ function WorkView(props) {
     const status = WORK_COLUMN_STATUS[target.kind];
     const reply = await writeCard('todo', {
       action: 'move', id: found.card.id, expectedVersion: found.card.version,
-      input: { column: target.id, ...(status === undefined ? {} : { status }) },
+      input: {
+        column: target.id,
+        ...(status === undefined ? {} : { status }),
+        ...(Number.isInteger(position) && position >= 0 ? { position } : {}),
+      },
     });
     if (reply.ok !== true) {
       failCard(reply);
@@ -9386,25 +10201,31 @@ function WorkView(props) {
     }, 0);
   };
 
-  const moveCard = async (cardId, direction) => {
-    if (busy !== '') return;
-    /* 卡片视图的分区顺序和存储顺序不同，「← 移列 / 移列 →」按用户看到的顺序走。 */
-    const at = visibleColumns.findIndex((column) => column.cards.some((card) => card.id === cardId));
-    if (at < 0) return;
-    const target = visibleColumns[at + direction];
-    if (target === undefined) return;
-    await moveCardTo(cardId, target);
+  /* 卡面勾选子待办：整组替换 + 父卡 CAS；失败不本地假成功。 */
+  const toggleSubtask = async (cardId, subtaskId) => {
+    const found = cardInColumns(columns, cardId);
+    if (found === null || busy !== '') return;
+    const subtasks = (Array.isArray(found.card.subtasks) ? found.card.subtasks : []).map(item => (
+      item.id === subtaskId ? { ...item, done: !item.done } : item
+    ));
+    const reply = await writeCard('todo', {
+      action: 'update', id: cardId, expectedVersion: found.card.version, input: { subtasks },
+    });
+    if (reply.ok !== true) { failCard(reply); return; }
+    setCardError(null);
+    refresh();
   };
 
-  const dropOnColumn = async (columnId) => {
+  const dropOnColumn = async (columnId, index) => {
     const cardId = dragCardId;
     setDragCardId('');
     setDropColumnId('');
     setDropIndex(-1);
+    stopEdgeScroll();
     if (cardId === '' || busy !== '') return;
     const target = columns.find((column) => column.id === columnId);
     if (target === undefined) return;
-    await moveCardTo(cardId, target);
+    await moveCardTo(cardId, target, Number.isInteger(index) ? index : undefined);
   };
 
   const startEditColumn = (column) => {
@@ -9557,13 +10378,15 @@ function WorkView(props) {
   };
 
   const boardCtx = {
+    onAsk: typeof onAsk === 'function' ? onAsk : null,
     columns, busy, boardError, boardReady: board.state === 'ready', boardFailed: board.state === 'failed',
     view: workView, switchView, cardsView: workView === 'cards', displayColumns: visibleColumns,
     /* 投影没处落的条目数：页脚照实说，不把看不见的条目当成不存在。 */
     unplaced: projected.unplaced,
+    editorColumn, moveCardTo,
     isFolded, toggleFold,
     addingCard, cardDraft, persistDraft, cardError,
-    editingCard, confirmDelete,
+    editingCard, confirmDelete, confirmDismiss,
     editingColumn, columnError, confirmColumnDelete,
     addingColumn, columnDraft,
     dragCardId, dropColumnId, dropIndex,
@@ -9571,12 +10394,20 @@ function WorkView(props) {
     onScrollBoard: measureScroll,
     setCardDraft, setPersistDraft, setColumnDraft, setConfirmDelete,
     cancelDelete: () => setConfirmDelete(false),
+    askDismiss: () => { setConfirmDelete(false); setConfirmDismiss(true); },
+    cancelDismiss: () => setConfirmDismiss(false),
+    deleteGoal,
+    confirmDeleteGoal,
+    cancelDeleteGoal: () => setConfirmDeleteGoal(false),
+    toggleSubtask,
+    patchSubtask, addSubtask, removeSubtask,
     openDetail: () => {
       if (selectedGoal !== null) setOpenId(selectedGoal.id);
     },
     startAddCard, cancelAddCard, submitCard,
     openEditor, closeEditor, patchEditing, saveCard,
-    askDelete: () => setConfirmDelete(true), deleteCard, moveCard,
+    askDelete: () => { setConfirmDismiss(false); setConfirmDelete(true); },
+    deleteCard, dismissCard,
     startEditColumn, patchColumn, saveColumn, cancelColumn, deleteColumn,
     startAddColumn, cancelAddColumn, submitColumn,
     onDragStart: (cardId) => {
@@ -9585,15 +10416,20 @@ function WorkView(props) {
       setDropIndex(-1);
     },
     onDragEnd: () => {
+      stopEdgeScroll();
       setDragCardId('');
       setDropColumnId('');
       setDropIndex(-1);
     },
-    onDragOver: (columnId, index) => {
+    onDragOver: (columnId, index, event) => {
       setDropColumnId(columnId);
       setDropIndex(index);
+      if (event !== null && typeof event === 'object') edgeScrollFrom(event);
     },
-    onDrop: dropOnColumn,
+    onDrop: (columnId, index) => {
+      stopEdgeScroll();
+      return dropOnColumn(columnId, index);
+    },
   };
   const noteNode = note === null
     ? null
@@ -9621,24 +10457,17 @@ function WorkView(props) {
         onClick: refreshAll,
       }, icon('i-refresh', 13), h('span', null, loading || busy === 'board' ? '读取中…' : '刷新'))));
 
-  /* 目标切换条：一个目标一枚胶囊（epic）。选中态与 `focus` 高亮是同一枚。 */
-  const goalTabs = rows.length === 0 ? null : h('div', {
-    key: 'work-boards', className: 'wk-boards', role: 'tablist', 'aria-label': '目标看板',
-  }, rows.map((item) => {
-    const status = goalStatusOf(item);
-    const active = item.id === selectedId;
-    return h('button', {
-      key: item.id, type: 'button', role: 'tab', className: 'wk-board-tab',
-      'data-dl': 'board-tab', 'data-focus': active ? 'true' : undefined,
-      'aria-selected': active ? 'true' : 'false', title: item.statement,
-      onClick: () => {
-        setOpenId(null);
-        setSelectedId(item.id);
-      },
-    },
-    h('span', { className: 'wk-tab-dot', 'data-tone': status.tone, 'aria-hidden': 'true' }),
-    h('span', { className: 'wk-tab-label' }, item.statement));
-  }));
+  /* 目标切换条：一个目标一枚胶囊（epic）。选中态与 `focus` 高亮是同一枚。
+     顺序按状态排（active 在前），与默认选中同一条规则。 */
+  /* 目标切换条：目标多时胶囊会挤爆，改成一条下拉；顺序仍按状态排。 */
+  const goalTabs = orderedRows.length === 0 ? null : h('div', {
+    key: 'work-boards', className: 'wk-boards',
+  }, h('label', { className: 'wk-goal-select' },
+    h('span', null, '目标'),
+    h('select', {
+      'data-dl': 'goal-select', value: selectedId, 'aria-label': '选择目标',
+      onChange: (event) => { setOpenId(null); setSelectedId(event.target.value); },
+    }, orderedRows.map((item) => h('option', { key: item.id, value: item.id, title: item.statement }, item.statement)))));
 
   let boardBody = null;
   if (loading || failed) {
@@ -9713,10 +10542,46 @@ function WorkView(props) {
     draft, draftError, patchDraft: (patch) => setDraft((previous) => ({ ...previous, ...patch })),
   }) : null);
 
+  /* 卡片编辑器浮层：点卡进遮罩层，列表留在后面当上下文；关闭/点遮罩/Esc 都走 closeEditor。 */
+  const cardDialog = h(DailyDialog, {
+    id: 'dlg-card-editor',
+    title: editingCard !== null && editingCard.kind === 'persist' ? '编辑持久化' : '编辑卡片',
+    open: editingCard !== null,
+    onClose: closeEditor,
+    bodyClass: 'wk-dialog-body',
+  }, editingCard === null ? null : renderCardEditor(h, boardCtx));
+
   return [
     h('div', { key: 'work-head', className: 'wk-head-wrap' }, stageBar, goalTabs),
-    h('div', { key: 'work-pane', className: 'pane', id: 'work-pane' }, noteNode, boardStack, detailStack, newGoalDialog),
+    h('div', { key: 'work-pane', className: 'pane', id: 'work-pane' },
+      noteNode, boardStack, detailStack, newGoalDialog, cardDialog),
   ];
+}
+
+/* 忽略清单的浏览器侧副本：宿主写 daily/ignored.json 是账本，这里只保证「点了立刻消失」。
+   读不到存储就只在本次会话里生效，不假装已经持久化。 */
+const IGNORED_CACHE = 'dsh-daily/ignored-keys';
+function browserScope() {
+  return typeof window === 'undefined' ? null : window;
+}
+function readIgnoredKeys() {
+  try {
+    const scope = browserScope();
+    if (scope === null) return [];
+    const raw = scope.localStorage.getItem(IGNORED_CACHE);
+    const list = raw === null ? [] : JSON.parse(raw);
+    return Array.isArray(list) ? list.filter((key) => typeof key === 'string' && key !== '').slice(-500) : [];
+  } catch {
+    return [];
+  }
+}
+function writeIgnoredKeys(keys) {
+  try {
+    const scope = browserScope();
+    if (scope !== null) scope.localStorage.setItem(IGNORED_CACHE, JSON.stringify(keys.slice(-500)));
+  } catch {
+    /* 存储不可用：本次会话里仍生效，下一次刷新会重来——不谎称写成功。 */
+  }
 }
 
 /* ── 个人助手 · 悄悄话页：消息流 + 依据 + 接受/忽略 ───────────────────────────
@@ -9834,6 +10699,33 @@ async function runWhisperAction(row, action) {
     ticketId: typeof payload.ticketId === 'string' ? payload.ticketId : '',
     candidateId: typeof payload.candidateId === 'string' ? payload.candidateId : '',
   };
+}
+
+/** 副手观察（observe 只读）：/dsh-daily-watch/api/shadow。 */
+async function fetchWatchShadow() {
+  const reply = await requestJson('/dsh-daily-watch/api/shadow?limit=100', {
+    headers: { accept: 'application/json' }, cache: 'no-store',
+  });
+  if (reply === null) return { state: 'failed', data: null, error: { code: 'transport', message: '宿主没响应。' } };
+  const body = reply.body;
+  if (body === null || typeof body !== 'object' || body.ok !== true || !Array.isArray(body.entries)) {
+    return { state: 'failed', data: null, error: {
+      code: typeof body?.code === 'string' ? body.code : 'bad_response',
+      message: typeof body?.message === 'string' ? body.message : 'shadow 不是约定的形状。',
+    } };
+  }
+  const rows = body.entries.filter((row) => row !== null && typeof row === 'object' && typeof row.at === 'string').map((row) => ({
+    at: row.at,
+    date: typeof row.date === 'string' ? row.date : '',
+    source: typeof row.source === 'string' ? row.source : '',
+    ref: typeof row.ref === 'string' ? row.ref : '',
+    title: typeof row.title === 'string' && row.title.trim() !== '' ? row.title.trim().slice(0, 200) : '(没有标题)',
+    class: ['notify', 'action', 'fact', 'drop'].includes(row.class) ? row.class : 'drop',
+    wouldNotify: row.wouldNotify === true,
+    reason: typeof row.reason === 'string' ? row.reason.slice(0, 600) : '',
+    confidence: Number.isFinite(Number(row.confidence)) ? Math.max(0, Math.min(1, Number(row.confidence))) : null,
+  }));
+  return { state: 'ready', data: { mode: typeof body.mode === 'string' ? body.mode : 'observe', daysLeft: Number(body.daysLeft) || 0, rows }, error: null };
 }
 
 async function fetchWhisperState() {
@@ -10198,6 +11090,9 @@ function WhisperView(props) {
 
 /* 没跑过 ≠ 今天没事（R7）：这句话只许说「还没看过」，不许替主人宣布「没有要注意的事」。 */
 const TODAY_EMPTY_TEXT = '今天还没梳理过，这里先空着。点上面的「梳理一次」，不用等定时。';
+
+/** Today「需要注意」只展开这么多条待办：其余留在工作页，保证「今天先做什么」看得清。 */
+const TODAY_TODO_LIMIT = 6;
 
 /** '2026-11-15' → '11 月 15 日'；不是今年的带上年份，免得历史跨年分不清。 */
 function dayHeading(date, now) {
@@ -10585,6 +11480,7 @@ const ABOUT_SECTIONS = [
   { id: 'whisper', label: '悄悄话' },
   { id: 'task', label: '任务' },
   { id: 'diary', label: '日记' },
+  { id: 'insight', label: '我所了解' },
 ];
 /* 默认开「任务」：三栏里只有它有真数据，打开就能用；另外两栏是占位。 */
 const ABOUT_DEFAULT = 'task';
@@ -10594,13 +11490,51 @@ const ABOUT_DEFAULT = 'task';
     任务是真数据（`TasksView compact` 压成窄栏并自带表头与计数）；另外两栏没有数据源，先占位。 */
 function AboutView(props) {
   const { createElement: h, useState, useEffect } = useReact();
+  const developerOff = useDeveloperModeOff();
   const { focus = null, onOpenGoal = null, onOpenTrace = null, onAsk = null } = props ?? {};
-  const [section, setSection] = useState(ABOUT_DEFAULT);
+  const visibleSections = visibleAboutSectionsFor(developerOff);
+  const [section, setSection] = useState(developerOff ? 'whisper' : ABOUT_DEFAULT);
+  const [diary, setDiary] = useState([]);
+  const [factsView, setFactsView] = useState(null);
+  const [factBusy, setFactBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      try {
+        const body = await requestJson('/dsh-daily/api/facts');
+        if (alive) setFactsView(body?.body?.ok === true ? { facts: body.body.facts, feedback: body.body.feedback } : null);
+      } catch { if (alive) setFactsView(null); }
+      try {
+        const body = await requestJson('/dsh-daily/api/diary?last=30');
+        const entries = Array.isArray(body?.body?.entries) ? body.body.entries : [];
+        if (alive) setDiary(entries);
+      } catch { if (alive) setDiary([]); }
+    })();
+    return () => { alive = false; };
+  }, []);
   /* 工作页点任务卡「详情」会带着 `focus.tab === 'task'` 跳进来；选择器要跟着落到「任务」，
      否则跳到一栏看不见详情。只在换 focus 时跟一次，之后用户自己点栏不会被拉回去。 */
   useEffect(() => {
-    if (focus !== null && focus !== undefined && focus.tab === 'task') setSection('task');
-  }, [focus]);
+    if (!developerOff && focus !== null && focus !== undefined && focus.tab === 'task') setSection('task');
+  }, [focus, developerOff]);
+  useEffect(() => {
+    if (developerOff && section === 'task') setSection('whisper');
+  }, [developerOff, section]);
+
+  const actFact = async (id, action) => {
+    if (factBusy) return;
+    setFactBusy(true);
+    try {
+      const reply = await requestJson('/dsh-daily/api/facts', {
+        method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' },
+        body: JSON.stringify({ id, action }),
+      });
+      if (reply?.body?.ok === true) {
+        const fresh = await requestJson('/dsh-daily/api/facts');
+        if (fresh?.body?.ok === true) setFactsView({ facts: fresh.body.facts, feedback: fresh.body.feedback });
+      }
+    } finally { setFactBusy(false); }
+  };
 
   /* 一栏 = 一个 tabpanel。id 与选择器的 `aria-controls` 成对，`hidden` 是唯一显隐条件
      （和页面级四页同一套做法：切栏不重建、不重新取数）。 */
@@ -10618,7 +11552,7 @@ function AboutView(props) {
     className: 'segmented about-switch',
     role: 'tablist',
     'aria-label': '关于她的分栏',
-  }, ABOUT_SECTIONS.map((item) => h('button', {
+  }, visibleSections.map((item) => h('button', {
     key: item.id,
     type: 'button',
     role: 'tab',
@@ -10634,10 +11568,29 @@ function AboutView(props) {
     h('h2', { className: 'about-name' }, 'Diva'),
     switcher);
   /* 任务这栏的表头由 TasksView 自己画（带着真实计数），所以它不带 `.sec` 头。 */
+  const factRows = (Array.isArray(factsView?.facts?.facts) ? factsView.facts.facts : []).map(item => h('div', { className: 'dl-assist-row', key: item.id, 'data-dl': 'fact-row' },
+    h('div', null,
+      h('div', null, item.statement),
+      h('div', { className: 'dl-assist-hint' },
+        (Array.isArray(item.evidence) ? item.evidence : []).map(evidence => [evidence.kind, evidence.ref].filter(Boolean).join(' · ')).join('；') || '没有证据'),
+      h('div', { className: 'dl-assist-actions' },
+        h('button', { type: 'button', className: 'dl-btn dl-btn--ghost', 'data-dl': 'fact-confirm', disabled: factBusy, onClick: () => actFact(item.id, 'confirm') }, factsView?.feedback?.confirmed?.[item.id] ? '已确认' : '对'),
+        h('button', { type: 'button', className: 'dl-btn dl-btn--ghost', 'data-dl': 'fact-reject', disabled: factBusy, onClick: () => actFact(item.id, 'reject') }, '不对'),
+        h('button', { type: 'button', className: 'dl-btn dl-btn--ghost', 'data-dl': 'fact-forget', disabled: factBusy, onClick: () => actFact(item.id, 'forget') }, '别记')))));
+  const insightPanel = panel('insight', h('div', { className: 'panel about-card' },
+    (factsView?.facts?.summary?.text ? h('p', { className: 'about-note' }, factsView.facts.summary.text) : h('p', { className: 'about-note' }, '还没有描述：等副手从 inbox 提炼后写入。')),
+    h('details', { className: 'dl-insight-facts' },
+      h('summary', null, '事实 ' + factRows.length + ' 条（可展开）'),
+      ...factRows)));
   const body = h('div', { className: 'about-body' },
     panel('whisper', aboutPlaceholder(h, ABOUT_WHISPER_TEXT)),
-    panel('task', h(TasksView, { compact: true, focus, onOpenGoal, onOpenTrace, onAsk })),
-    panel('diary', aboutPlaceholder(h, ABOUT_DIARY_TEXT)));
+    developerOff ? null : panel('task', h(TasksView, { compact: true, focus, onOpenGoal, onOpenTrace, onAsk })),
+    panel('diary', h('div', { className: 'panel about-card' },
+      (diary === null || diary.length === 0)
+        ? h('p', { className: 'about-note' }, diary === null ? '正在读取日记…' : '还没有日记。')
+        : diary.map(entry => h('p', { className: 'about-note', key: entry.id ?? entry.date },
+          String(entry.text ?? '').replace(/^\[\d{4}-\d{2}-\d{2}\]\s*/, ''))))),
+    insightPanel);
 
   return [
     h('div', { key: 'about-stage-bar', className: 'stage-bar' },
@@ -10910,7 +11863,11 @@ function cardsOf(value) {
     const body = typeof item.body === 'string' ? item.body.trim() : '';
     const nodes = Array.isArray(item.nodes) && item.nodes.length > 0 ? item.nodes : undefined;
     if (title === '' || (body === '' && nodes === undefined)) continue;
-    cards.push({ title, body, nodes });
+    cards.push({
+      title, body, nodes,
+      ...(typeof item.url === 'string' && /^https?:\/\//i.test(item.url) ? { url: item.url } : {}),
+      ...(typeof item.why === 'string' && item.why !== '' ? { why: item.why.slice(0, 300) } : {}),
+    });
   }
   return cards;
 }
@@ -10943,9 +11900,13 @@ function briefOf(value) {
         key: typeof item.key === 'string' ? item.key : title,
         title,
         why: typeof item.why === 'string' ? item.why.trim() : '',
+        /* 2026-12-19：agent 自己写卡片（title/body）；旧数据只有 why，body 为空串，渲染时退回 why。 */
+        body: typeof item.body === 'string' ? item.body.trim() : '',
         severity: item.severity === 'high' ? 'high' : item.severity === 'low' ? 'low' : 'normal',
         sourceType: typeof source.type === 'string' ? source.type : '',
         sourceUrl: typeof source.url === 'string' && /^https:\/\//i.test(source.url) ? source.url : '',
+        sourceId: typeof source.id === 'string' ? source.id : '',
+        sessionId: typeof source.sessionId === 'string' ? source.sessionId : '',
         evidence: typeof item.evidence === 'string' ? item.evidence : '',
         due: typeof item.due === 'string' ? item.due : '',
       });
@@ -10975,7 +11936,6 @@ function briefOf(value) {
       })) : [],
     digestStats: value.digestStats !== null && typeof value.digestStats === 'object'
       ? {
-          mail: Number.isFinite(Number(value.digestStats.mail)) ? Number(value.digestStats.mail) : 0,
           web: Number.isFinite(Number(value.digestStats.web)) ? Number(value.digestStats.web) : 0,
           topics: Array.isArray(value.digestStats.topics)
             ? value.digestStats.topics.filter((topic) => typeof topic === 'string').slice(0, 3) : [],
@@ -11010,6 +11970,17 @@ async function fetchToday(date) {
       data: {
         date,
         cards: cardsOf(body.cards),
+        news: cardsOf(body.news),
+        learn: cardsOf(body.learn),
+        diary: body.diary !== null && typeof body.diary === 'object' && typeof body.diary.text === 'string' && body.diary.text.trim() !== ''
+          ? { text: body.diary.text.trim().slice(0, 2000), date: typeof body.diary.date === 'string' ? body.diary.date : null, at: typeof body.diary.at === 'string' ? body.diary.at : null }
+          : null,
+        sections: body.sections !== null && typeof body.sections === 'object'
+          ? {
+            news: { present: body.sections.news?.present === true, count: Number(body.sections.news?.count) || 0 },
+            learn: { present: body.sections.learn?.present === true, count: Number(body.sections.learn?.count) || 0 },
+          }
+          : null,
         html,
         history: historyOf(body.history),
         brief: briefOf(body.brief),
@@ -11022,16 +11993,89 @@ async function fetchToday(date) {
 }
 
 function DailyPage() {
-  const { createElement: h, useState, useEffect } = useReact();
+  const { createElement: h, useState, useEffect, useRef } = useReact();
+  const developerOff = useDeveloperModeOff();
   const [tab, setTab] = useState('today');
+  const tabs = visibleTabsFor(developerOff);
+  useEffect(() => {
+    if (developerOff && tab === 'work') setTab('today');
+  }, [developerOff, tab]);
   const [date, setDate] = useState(todayKey());
   const [today, setToday] = useState({ state: 'loading', data: null, error: null });
   const [reload, setReload] = useState(0);
   const [scanning, setScanning] = useState(false);
   const [scanNote, setScanNote] = useState(null);
+  /* 忽略后立刻从「需要注意」消失；落盘由宿主（daily/ignored.json）负责，刷新也还在。 */
+  const [dismissed, setDismissed] = useState(readIgnoredKeys());
+
+/* 「归类到完成」：注意项与派生态写忽略清单（宿主 daily/ignored.json，按 key 去重），
+   工单走它自己的 stop；失败必须说出来，不静默当成功。 */
+async function disposeNeed(item, action) {
+  const key = typeof item.key === 'string' && item.key !== '' ? item.key : 'attention:' + item.title;
+  try {
+    const reply = await browserScope().fetch('/dsh-daily/api/ignore', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ key }),
+    });
+    if (reply === null || reply.ok !== true) throw new Error('忽略清单没写成（HTTP ' + (reply === null ? '?' : reply.status) + '）');
+    const next = dismissed.includes(key) ? dismissed : [...dismissed, key];
+    setDismissed(next);
+    writeIgnoredKeys(next);
+    setScanNote({ tone: 'ok', text: '已忽略这条。' });
+  } catch (error) {
+    setScanNote({ tone: 'bad', text: '没做成：' + (error?.message ?? error) });
+  }
+}
+
+
   /* 窄宽度只有一栏：停在哪一栏记在本地，切页签时顺手挪到台账。 */
   const [pane, setPane] = useState(readPane());
   const switchPane = (next) => { setPane(next); writePane(next); };
+  /* 宽栏左右分隔条：拖完记在本地；窄栏由容器查询切成单列，分隔条隐藏。 */
+  const [chatRatio, setChatRatio] = useState(readChatRatio());
+  const [resizing, setResizing] = useState(false);
+  const deskRef = useRef(null);
+
+  const startSplitDrag = (event) => {
+    if (event !== null && typeof event === 'object' && event.button !== undefined && event.button !== 0) return;
+    if (event !== null && typeof event === 'object' && typeof event.preventDefault === 'function') event.preventDefault();
+    const desk = deskRef.current;
+    if (desk === null || desk === undefined || typeof window === 'undefined') return;
+    const rect = typeof desk.getBoundingClientRect === 'function' ? desk.getBoundingClientRect() : null;
+    if (rect === null || !(rect.width > 0)) return;
+    let nextRatio = chatRatio;
+    setResizing(true);
+    const move = (moveEvent) => {
+      const width = Math.min(
+        Math.max(moveEvent.clientX - rect.left, rect.width * CHAT_RATIO_MIN),
+        rect.width * CHAT_RATIO_MAX,
+      );
+      nextRatio = width / rect.width;
+      setChatRatio(nextRatio);
+    };
+    const stop = () => {
+      setResizing(false);
+      writeChatRatio(nextRatio);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', stop);
+      window.removeEventListener('pointercancel', stop);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', stop);
+    window.addEventListener('pointercancel', stop);
+  };
+
+  const nudgeSplit = (delta) => {
+    const next = clampChatRatio(chatRatio + delta);
+    setChatRatio(next);
+    writeChatRatio(next);
+  };
+
+  const resetSplit = () => {
+    setChatRatio(0.5);
+    writeChatRatio(0.5);
+  };
 
   /* 读这一天那块。两条链路共用一次请求：结构化要 cards，旧链路要 html。
      `alive` 挡住竞态：连点刷新时，先回来的旧结果不能盖掉新的。
@@ -11059,7 +12103,7 @@ function DailyPage() {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const result = await assistCall('/todos?lane=attention,approval&status=open,doing');
+      const result = await assistCall('/todos?status=open,doing');
       if (!alive) return;
       if (result.ok !== true) {
         setTodos({ state: 'failed', data: null, error: result.message });
@@ -11072,23 +12116,6 @@ function DailyPage() {
     })();
     return () => { alive = false; };
   }, [reload, date]);
-
-  /* 点掉一条待办：注意项 → complete；审批项 → 同意 complete / 否决 dismiss。
-     成功后本地摘掉（宿主已经落了状态）；失败只说失败，不假装已点掉。 */
-  const settleTodo = async (id, action) => {
-    const result = await assistCall('/todos', { action, id });
-    if (result.ok !== true) {
-      pushToast('这条没改成：' + result.message, 'bad');
-      return false;
-    }
-    setTodos((previous) => ({
-      state: previous.state,
-      data: Array.isArray(previous.data) ? previous.data.filter((row) => row.id !== id) : previous.data,
-      error: previous.error,
-    }));
-    pushToast(action === 'dismiss' ? '已放下，不再提醒。' : '已标成做完。', 'ok');
-    return true;
-  };
 
   /* 「梳理一次」：不等定时，立刻跑一轮。失败要说清楚是哪一步失败，不吞掉。 */
   const scanNow = async (kind) => {
@@ -11106,6 +12133,13 @@ function DailyPage() {
       const reason = result.skipped === 'busy' ? '上一轮还在跑，稍等一会儿再点。' : '这次没跑：' + String(result.skipped || '未知原因') + '。';
       setScanNote({ tone: 'bad', text: reason });
       pushToast(reason, 'bad');
+      setReload((value) => value + 1);
+      return;
+    }
+    if (result.dispatched === true) {
+      const text = result.message !== '' ? result.message : '已派给 agent，完成后主会话会通知你。';
+      setScanNote({ tone: 'ok', text });
+      pushToast(text, 'ok');
       setReload((value) => value + 1);
       return;
     }
@@ -11166,8 +12200,11 @@ function DailyPage() {
   /* 检索条目：只用已经读到的数据（四页签 + Today 的历史日期 + 需要注意）。
      没有工单后端、没有新闻源，就不造那两类条目。 */
   const cmdItems = cmdItemsOf({
-    attention: today.data === null || today.data.brief === null ? [] : today.data.brief.attention,
+    attention: today.data === null || today.data.brief === null
+      ? []
+      : today.data.brief.attention.filter((item) => !(developerOff && isWorkAttention(item))),
     history: today.data === null ? [] : today.data.history,
+    tabs,
   });
   const runCmd = (item) => {
     const id = item !== null && item !== undefined && typeof item.id === 'string' ? item.id : '';
@@ -11179,7 +12216,10 @@ function DailyPage() {
     /* 换页签也要接管窄宽 pane：点了条目却还停在对话上，等于没跳（与点页签同一条规矩）。
        目标与任务走 openGoal/openSchedule，它们只改页签不接管 pane，必须一并列进来。 */
     if (TAKEOVER_KINDS.has(kind) && pane === 'chat') switchPane('ledger');
-    if (kind === 'tab') { setFocus(null); setTab(key); return; }
+    if (kind === 'tab') {
+      if (developerOff && key === 'work') return;
+      setFocus(null); setTab(key); return;
+    }
     if (kind === 'attention') { setFocus(null); setTab('today'); return; }
     if (kind === 'goal') { openGoal(key); return; }
     if (kind === 'task') { openSchedule(key); return; }
@@ -11200,7 +12240,7 @@ function DailyPage() {
     today: h(TodayView, {
       today,
       todos,
-      onSettleTodo: settleTodo,
+      developerOff,
       date,
       onDate: setDate,
       onOpenCalendar: () => openDialog('calendar'),
@@ -11210,6 +12250,8 @@ function DailyPage() {
       scanning,
       scanNote,
       onAsk: ask,
+      dismissed,
+      onDisposeNeed: disposeNeed,
     }),
     work: h(WorkView, { focus, onOpenSchedule: openSchedule, onOpenTrace: openTrace, onAsk: ask }),
     /* 生活与关于她（2026-12-10）：生活两段先占位；关于她把任务整页压成窄栏，
@@ -11241,11 +12283,36 @@ function DailyPage() {
             'aria-pressed': String(pane === 'ledger'),
             onClick: () => switchPane('ledger'),
           }, '台账'))),
-      h('main', { className: 'desk', 'data-mobile-pane': pane },
+      h('main', {
+        ref: deskRef,
+        className: 'desk' + (resizing ? ' is-resizing' : ''),
+        'data-mobile-pane': pane,
+        style: { '--dl-chat-ratio': (chatRatio * 100).toFixed(2) + '%' },
+      },
         h(ChatPane, { onOpenCmd: () => openDialog('cmd') }),
+        h('div', {
+          key: 'splitter',
+          className: 'splitter' + (resizing ? ' is-active' : ''),
+          role: 'separator',
+          'aria-orientation': 'vertical',
+          'aria-label': '拖动调整对话与台账的宽度',
+          'aria-valuemin': String(Math.round(CHAT_RATIO_MIN * 100)),
+          'aria-valuemax': String(Math.round(CHAT_RATIO_MAX * 100)),
+          'aria-valuenow': String(Math.round(chatRatio * 100)),
+          tabIndex: 0,
+          title: '拖动调整左右宽度；双击恢复 50/50',
+          onPointerDown: startSplitDrag,
+          onDoubleClick: resetSplit,
+          onKeyDown: (event) => {
+            if (event === null || typeof event !== 'object') return;
+            if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+            if (typeof event.preventDefault === 'function') event.preventDefault();
+            nudgeSplit(event.key === 'ArrowLeft' ? -0.02 : 0.02);
+          },
+        }),
         h('section', { className: 'ledger', 'aria-label': '助手台账' },
           h('div', { className: 'tabs', role: 'tablist', 'aria-label': '台账视图' },
-            TABS.map((item) => h('button', {
+            tabs.map((item) => h('button', {
               key: item.id,
               type: 'button',
               role: 'tab',
@@ -11267,7 +12334,7 @@ function DailyPage() {
              切页签不重建组件，读取 effect 也不会重跑；`hidden` 是唯一的显隐条件
              （D6：浮层不再压页面，关掉弹窗不会看到一片空白）。 */
           h('div', { className: 'stages' },
-            TABS.map((item) => h('section', {
+            tabs.map((item) => h('section', {
               key: item.id,
               className: 'stage',
               'data-dl': 'stage',
@@ -11336,12 +12403,66 @@ function apply(ctx) {
     ctx.inject(['sessions'], (child) => { publishSessions(child.sessions); });
   }
 
+  /* 面板记忆：DSH 的主面板选择只在内存里，刷新、宿主重启、热重载都会把它退回
+     会话页。这里记住主人最后停在哪，只把自己这两页接回来，别的面板不动。 */
+  let panelRemembered = false;
+  let panelAttempted = false;
+  const rememberPanel = (layout) => {
+    if (typeof ctx.effect !== 'function') return;
+    ctx.effect(() => {
+      const remember = () => {
+        const id = layout.panelInfo.getSnapshot().activePanelId;
+        if (id !== null) writePanelPreference(id);
+      };
+      remember();
+      return layout.panelInfo.subscribe(remember);
+    }, 'dsh-daily: 记住所在面板');
+  };
+  const layoutNow = () => (typeof ctx.get === 'function' ? ctx.get('layout') : null);
+  const settlePanel = (candidate) => {
+    const layout = candidate || layoutNow();
+    if (!layout || !layout.panelInfo) return;
+    if (!panelRemembered) {
+      panelRemembered = true;
+      rememberPanel(layout);
+    }
+    if (panelAttempted) return;
+    /* 已经选了别的（会话或别的面板）：主人现在要看的是那个，不抢回来。 */
+    if (layout.panelInfo.getSnapshot().activePanelId !== null) {
+      panelAttempted = true;
+      return;
+    }
+    const saved = readPanelPreference();
+    if (saved === null) {
+      panelAttempted = true;
+      return;
+    }
+    try {
+      layout.selectPanel(saved);
+      panelAttempted = true;
+    } catch {
+      /* 那一页还没注册好：等下一次注册回调再试。 */
+    }
+  };
+
   /* 主面板：点左栏那一行就切到 key 相同的这一页。 */
-  ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'daily' }, DailyPage));
+  ctx.slots.inject('main', () => {
+    const dispose = ctx.slots.register({ name: 'main', key: 'daily' }, DailyPage);
+    settlePanel();
+    return dispose;
+  });
+  /* layout 是根入口在 effect 里 provide 的：它到得早或晚都不该漏掉接面板。 */
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['layout'], (child) => { settlePanel(child.layout || null); });
+  }
   /* 个人助手：同一插件里的第二个主面板 + 第二个左栏入口。order 17 落在
      「上下文洞察」(16) 之后、「插件」(0) 之外——它是 VIVY工具 的成员，
      `sidebar-core.js` 的 TOOL 白名单里认得这个名字。 */
-  ctx.slots.inject('main', () => ctx.slots.register({ name: 'main', key: 'assistant' }, AssistantPage));
+  ctx.slots.inject('main', () => {
+    const dispose = ctx.slots.register({ name: 'main', key: 'assistant' }, AssistantPage);
+    settlePanel();
+    return dispose;
+  });
   /* 左栏入口：order -5 落在「相遇」(-10) 与「插件」(0) 之间；
      名字必须在 VIVY 的分组白名单里，否则它会被折进「VIVY心核」。 */
   ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
@@ -11364,6 +12485,10 @@ function apply(ctx) {
     return {
       apply, inject, name: 'dsh-daily',
       internals: {
+        /* 本地记住的三样：折叠分界、没发出去的草稿、上次停在哪一页。 */
+        readDraft, writeDraft, draftKey,
+        readMasterSession, writeMasterSession,
+        readPanelPreference, writePanelPreference, ownPanels: OWN_PANELS,
         foldThread, textBlocks, mainSessionId, splitThread, splitUiFences, FREE_HTML_UI,
         uiDocument, uiThemeVars, uiPickText, deliverUiPick, setUiPickSink, validateSpec,
         renderSpec, splitDshUiFences, parseSpecFence, dayHeading, daySection, todaySpec,
@@ -11376,12 +12501,15 @@ function apply(ctx) {
         /* 生活与关于她（2026-12-10）：组件与占位文案，测试直接断言形状与真话。 */
         AboutView, LifeView, SmileyAvatar,
         ABOUT_WHISPER_TEXT, ABOUT_DIARY_TEXT, ABOUT_SECTIONS, ABOUT_DEFAULT,
+        /* 开发者模式：陪伴态隐藏工作页签 / 关于她任务 / Today 工作 attention。 */
+        developerModeOff, useDeveloperModeOff, visibleTabsFor, visibleAboutSectionsFor, isWorkAttention,
         /* 工作看板：布局投影、归列规则与组件（测试直接渲染 WorkView）。
            卡片不再是看板文件里的东西，所以没有 makeCard / addCardToBoard 这一组纯函数了。 */
         WorkView, boardOf, countBoardCards, makeColumn,
         projectBoard, layoutOf, workTodoRowsOf, workPersistRowsOf, cardInColumns,
+        cardBadgesOf, workSummaryOf, dueStampOf, orderedGoals,
         addColumnToBoard, updateColumnInBoard, removeColumnFromBoard,
-        cardsOrderOf, isFoldableColumn,
+        cardsOrderOf, isFoldableColumn, dropIndexFromEvent, needDispositionOf, needAskText,
       },
     };
   },
