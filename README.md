@@ -269,4 +269,4 @@ node --test --test-isolation=none tests/daily-client.test.mjs tests/daily-articl
 
 ### 后台搜索与 DeepSeek 登录
 
-每日简报使用现有搜索设置和 DSH 原生搜索提供器，并显式通过 deepseekAccount.resolveToken(实际端点) 复用登录账号；不依赖存活聊天会话，也不复制账号 token 到配置。账号不为该端点提供凭据时，仍遵循原生 API Key 认证和错误处理。源码启动器通过 DIVA_DSH_SEARCH_MESSAGES_MODULE / DIVA_DSH_SEARCH_API_MODULE 指向现有构建模块；支持包解析的部署可直接使用 DSH 包。
+每日简报的公开搜索直接委托宿主的 `web.search(request, signal)`。DSH 0.3 起，提供器选择与登录账号 / API Key 的解析都在宿主内部完成（`deepseekAuth` + web 提供器），本插件不再自行实例化 DeepSeek 提供器，也不读取搜索设置里的凭据；不依赖存活聊天会话，也不复制账号 token 到配置。

@@ -14,6 +14,7 @@
  */
 
 import { readFile, readdir, stat } from 'node:fs/promises'
+import { internalAuthHeaders } from '../_shared/internal-auth.mjs'
 
 /** 每路最多交出的条数，防止一次扫描把产物撑爆。 */
 const MAX_PER_SOURCE = 20
@@ -111,7 +112,7 @@ export async function fetchTickets({ origin, fetchImpl = globalThis.fetch } = {}
   if (typeof fetchImpl !== 'function') return { items: [], warnings: [{ source: 'tickets', reason: '当前运行时没有 fetch' }] }
   const url = `${origin.replace(/\/$/, '')}/orchestrator/api/tickets?state=person&limit=100`
   try {
-    const response = await fetchImpl(url, { headers: { accept: 'application/json', 'x-orchestrator-request': '1' } })
+    const response = await fetchImpl(url, { headers: { accept: 'application/json', 'x-orchestrator-request': '1', ...internalAuthHeaders() } })
     if (!response.ok) return { items: [], warnings: [{ source: 'tickets', reason: `宿主回了 HTTP ${response.status}` }] }
     const body = await response.json()
     const rows = Array.isArray(body?.items) ? body.items : []
