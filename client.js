@@ -777,7 +777,7 @@ body[data-ds-dark-theme] .dl .crow.is-skel > *{background:linear-gradient(90deg,
    上面那组是 .dl 自己的 --dl-*；这组是 SKIN_CSS（母版生成物，禁止手改）读的
    --bg/--surface/--fg/--accent…。面板只读 --dsw-*，不重定义；没有 token 的
    环境（预览页、无皮肤的宿主）落到 diva 的兜底值。深色块同理，兜底给深色值。 */
-.dl{--bg:var(--dsw-alias-bg-base,#fffdfa);--surface:var(--dsw-alias-bg-layer-1,#ffffff);--surface-warm:var(--dsw-alias-bg-layer-2,#fbf6f1);--surface-pure:var(--dsw-alias-bg-overlay,#ffffff);--fg:var(--dsw-alias-label-primary,#241c16);--fg-2:var(--dsw-alias-label-primary-dimmed,#332821);--muted:var(--dsw-alias-label-secondary,#6f6055);--meta:var(--dsw-alias-label-tertiary,#8d7c70);--border:var(--dsw-alias-border-l1,rgba(45,32,25,.08));--border-soft:var(--dsw-alias-border-l2,rgba(45,32,25,.13));--ring-warm:var(--dsw-alias-border-l2,rgba(45,32,25,.13));--ring-deep:var(--dsw-alias-border-l3,rgba(45,32,25,.18));--accent:var(--dsw-alias-brand-primary,#ea5560);--accent-on:var(--dsw-alias-label-primary-foreground,#ffffff);--success:var(--dsw-alias-state-success-primary,#2f9e6b);--warn:var(--dsw-alias-state-warn-primary,#c98318);--danger:var(--dsw-alias-state-error-primary,#d94a4a);--scrim:var(--dsw-alias-bg-mask-1,rgba(45,32,25,.3));--font-display:var(--dsw-font-family,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",system-ui,sans-serif);--font-body:var(--dsw-font-family,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",system-ui,sans-serif);--focus-border:var(--dsw-alias-brand-primary,#ea5560);--focus-ring:0 0 0 3px color-mix(in oklab,var(--dsw-alias-brand-primary,#ea5560) 35%,transparent);--elev-raised:0 4px 24px color-mix(in oklab,var(--dsw-alias-label-primary,#141413) 5%,transparent)}
+.dl{--bg:var(--dsw-alias-bg-base,#fffdfa);--surface:var(--dsw-alias-bg-layer-1,#ffffff);--surface-warm:var(--dsw-alias-bg-layer-2,#fbf6f1);--surface-pure:var(--dsw-alias-bg-overlay,#ffffff);--fg:var(--dsw-alias-label-primary,#241c16);--fg-2:var(--dsw-alias-label-primary-dimmed,#332821);--muted:var(--dsw-alias-label-secondary,#6f6055);--meta:var(--dsw-alias-label-tertiary,#8d7c70);--border:var(--dsw-alias-border-l1,rgba(45,32,25,.08));--border-soft:var(--dsw-alias-border-l2,rgba(45,32,25,.13));--ring-warm:var(--dsw-alias-border-l2,rgba(45,32,25,.13));--ring-deep:var(--dsw-alias-border-l3,rgba(45,32,25,.18));--accent:var(--dsw-alias-brand-primary,#ea5560);--accent-on:var(--dsw-alias-label-primary-foreground,#ffffff);--success:var(--dsw-alias-state-success-primary,#2f9e6b);--warn:var(--dsw-alias-state-warn-primary,#c98318);--danger:var(--dsw-alias-state-error-primary,#d94a4a);--scrim:var(--dsw-alias-bg-mask-1,rgba(45,32,25,.3));--font-display:var(--dsw-font-family,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",system-ui,sans-serif);--font-body:var(--dsw-font-family,"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Segoe UI",system-ui,sans-serif);--focus-border:var(--dsw-alias-brand-primary,#ea5560);--focus-ring:0 0 0 3px color-mix(in oklab,var(--dsw-alias-brand-primary,#ea5560) 35%,transparent);--elev-raised:0 4px 24px color-mix(in oklab,var(--dsw-alias-label-primary,#141413) 5%,transparent);--danger-ink:color-mix(in oklab,var(--danger) 78%,var(--fg))}
 body[data-ds-dark-theme] .dl{--bg:var(--dsw-alias-bg-base,#141413);--surface:var(--dsw-alias-bg-layer-1,#1e1e1c);--surface-warm:var(--dsw-alias-bg-layer-2,#252523);--surface-pure:var(--dsw-alias-bg-overlay,#252523);--fg:var(--dsw-alias-label-primary,#faf9f5);--fg-2:var(--dsw-alias-label-primary-dimmed,#e8e6dc);--muted:var(--dsw-alias-label-secondary,#b0aea5);--meta:var(--dsw-alias-label-tertiary,#9c9a91);--border:var(--dsw-alias-border-l1,#2c2c2a);--border-soft:var(--dsw-alias-border-l2,#30302e);--ring-warm:var(--dsw-alias-border-l2,#42423e);--ring-deep:var(--dsw-alias-border-l3,#52524d);--accent:var(--dsw-alias-brand-primary,#d97757);--accent-on:var(--dsw-alias-label-primary-foreground,#141413);--scrim:var(--dsw-alias-bg-mask-1,rgba(45,32,25,.48));--focus-border:var(--dsw-alias-brand-primary,#d97757);--focus-ring:0 0 0 3px color-mix(in oklab,var(--dsw-alias-brand-primary,#d97757) 35%,transparent)}
 
 /* ── diva 皮肤专属：品牌字、水彩画布、大表面手绘 ────────────────────────────
@@ -1808,6 +1808,8 @@ const SKIN_CSS = `
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+  /* 换行到第二行时也靠右，不贴着左边掉下来。 */
+  margin-left: auto;
 }
 /* Google-Calendar style date trigger group */.dl .date-nav{
   display: inline-flex;
@@ -5652,7 +5654,6 @@ function TodayView({ today, todos, date, onDate, onOpenCalendar, onRefresh, onSc
     : h('p', { className: 'dl-assist-msg', 'data-tone': scanNote.tone || '' }, scanNote.text);
   /* 母版与蓝图只写时刻（「上次梳理 21:14」）：日期已经在日期条上了，不重复。 */
   const headAt = brief !== null && brief.ranAt ? '上次梳理 ' + clockLabel(brief.ranAt).slice(-5) : '还没梳理过';
-  const attentionTotal = split.stay.length + split.soon.length;
   /* 「要人」既包括简报里的高危项，也包括 Today 展开的高优先待办；不能只数前者。 */
   const todoHigh = todoAll.slice(0, TODAY_TODO_LIMIT).filter((item) => item.priority === 'high').length;
   const highCount = split.stay.filter((item) => item.severity === 'high').length + todoHigh;
@@ -5662,13 +5663,6 @@ function TodayView({ today, todos, date, onDate, onOpenCalendar, onRefresh, onSc
     : needTotal === 0
       ? '0 条'
       : needTotal + ' 条 · ' + highCount + ' 要人 · ' + (needTotal - highCount) + ' 留意';
-  const cardsCount = Array.isArray(data.cards) ? data.cards.length : 0;
-  const briefTotal = cardsCount + (brief === null ? 0 : brief.digest.length);
-  /* 计数与面板同口径：没梳理过不写「0 条」，简报跑过但推荐还没生成时也不写「0 条」。 */
-  const briefCount = brief === null
-    ? (briefTotal === 0 ? '还没梳理过' : briefTotal + ' 条')
-    : (briefTotal === 0 && brief.digestRanAt === null ? '还没生成推荐' : briefTotal + ' 条');
-
   const stageBar = h('div', { key: 'today-stage-bar', className: 'stage-bar' },
     h('div', { className: 'stage-meta' },
       h('div', { className: 'date-nav', role: 'group', 'aria-label': '切换或浏览日程' },
@@ -5690,9 +5684,8 @@ function TodayView({ today, todos, date, onDate, onOpenCalendar, onRefresh, onSc
           disabled: isToday,
           onClick: () => { if (!isToday) onDate(shiftDay(date, 1)); },
         }, icon('i-chev-r', 13))),
-      h('span', { id: 'today-source-summary' },
-        brief === null ? '还没梳理数据' : attentionTotal + ' 条需关注'),
-      h('span', null, '·'),
+      /* 正文区各组已各报一个计数（需要注意 / 每日新闻 / 想了解），这里只留梳理时刻，
+         不再重复「N 条需关注」；少一组字，工具栏在 700px 上下也能一行放下。 */
       h('span', { id: 'today-last-run' }, headAt)),
     h('div', { className: 'stage-actions' },
       onScan
@@ -5797,6 +5790,9 @@ function TodayView({ today, todos, date, onDate, onOpenCalendar, onRefresh, onSc
   const diaryText = diary !== null && typeof diary.text === 'string' ? diary.text.trim() : '';
   const diaryDate = diary !== null && typeof diary.date === 'string' && diary.date !== '' ? diary.date : '';
   const diaryParagraphs = diaryText.split(/\n\s*\n/).map(part => part.trim()).filter(part => part !== '');
+  /* 这组只放日记：计数必须跟屏幕上的东西同口径（有日记 1 篇，没有写 —），
+     不能再去数旧的 digest / cards —— 那些不在这里显示。 */
+  const briefCount = diaryText === '' ? '—' : '1 篇';
   const essay = diaryText === '' ? null : h('article', { className: 'brief-essay', 'data-dl': 'brief-essay' },
     h('p', { className: 'brief-essay-meta' }, diaryDate === '' ? '昨天' : '昨天 · ' + diaryDate),
     ...(diaryParagraphs.length === 0 ? [h('p', null, diaryText)] : diaryParagraphs.map((paragraph, index) => h('p', { key: 'p-' + index }, paragraph))));
@@ -5851,7 +5847,7 @@ function TodayView({ today, todos, date, onDate, onOpenCalendar, onRefresh, onSc
     if (cards.length > 0) {
       return {
         nodes: [stateLine(channel, null), ...cards.map(renderCard)].filter(Boolean),
-        count: String(cards.length),
+        count: cards.length + ' 条',
       };
     }
     if (digestError !== null) {
@@ -5867,7 +5863,7 @@ function TodayView({ today, todos, date, onDate, onOpenCalendar, onRefresh, onSc
         : [empty(dayHeading(previous.date, now) + '那一期没有' + (channel === 'news' ? '新闻' : '想了解的内容') + '。')];
       return {
         nodes: [stateLine(channel, previous), ...body].filter(Boolean),
-        count: String(previous.cards.length),
+        count: previous.cards.length + ' 条',
       };
     }
     const emptyText = isToday
@@ -5877,7 +5873,7 @@ function TodayView({ today, todos, date, onDate, onOpenCalendar, onRefresh, onSc
       : '这一天没有' + (channel === 'news' ? '新闻' : '想了解') + '记录。';
     return {
       nodes: [stateLine(channel, null), empty(emptyText)].filter(Boolean),
-      count: present ? '0' : '—',
+      count: present ? '0 条' : '—',
     };
   };
   const newsView = sectionView('news', newsCards, newsPresent, (card, index) => renderNewsCard(card, { key: 'news-' + index }));
@@ -6082,7 +6078,8 @@ function renderSectionCard(card, { key, channel }) {
       title: '把这条填进聊天框（不发送）',
       onClick: () => deliverUiPick(sectionAskText(card, channel)),
     }, '问问她'));
-  return h('div', { className: 'row row--lead', 'data-dl': 'row', key },
+  /* 想了解是轻量行：不再套需要注意的 .row--lead（珊瑚底只留给真要处理的事）。 */
+  return h('div', { className: 'row' + (isLearn ? '' : ' row--lead'), 'data-dl': 'row', key },
     h('span', { className: 'ico-tile' }, icon(isLearn ? 'i-doc' : 'i-list', 16)),
     h('div', { className: 'row-main' },
       h('div', { className: 'row-top' }, h('h3', { className: 'row-title' }, card.title)),
@@ -6202,7 +6199,11 @@ function renderNeedRow(item, handlers, options = {}) {
   const source = SOURCE_LABEL[item.sourceType] || '来源';
   const body = needBodyOf(item);
   const tag = typeof options?.tag === 'string' ? options.tag : '';
-  const stamp = item.evidence !== '' ? item.evidence : (item.due !== '' ? '到期 ' + clockLabel(item.due) : '');
+  /* 机器引用（ticket:t9 / session:… / assistant:todos.json）不给人看：来源名已经说清；
+     只有可读的 evidence（比如发件人）才摆出来，否则退回到期时间。 */
+  const evidenceText = typeof item.evidence === 'string' ? item.evidence.trim() : '';
+  const readableEvidence = evidenceText !== '' && !/^[A-Za-z][\w.-]*:[^\s]+$/.test(evidenceText) ? evidenceText : '';
+  const stamp = readableEvidence !== '' ? readableEvidence : (item.due !== '' ? '到期 ' + clockLabel(item.due) : '');
   const link = item.sourceUrl === ''
     ? null
     : h('a', {
@@ -6231,7 +6232,10 @@ function renderNeedRow(item, handlers, options = {}) {
       onClick: () => dispose(disposition.action),
     }, disposition.label)));
   const tone = item.severity === 'high' ? 'badge--danger' : item.severity === 'normal' ? 'badge--warn' : '';
-  return h('div', { className: 'row row--lead', 'data-dl': 'row', 'data-need': item.key },
+  /* 只有真要人动手（高危 / 48 小时内）才铺珊瑚底；留意级用普通行。
+     整组都铺底色会把一屏染成一大块粉，分出轻重才是这张卡要传达的东西。 */
+  const lead = item.severity === 'high' || tag !== '';
+  return h('div', { className: 'row' + (lead ? ' row--lead' : ''), 'data-dl': 'row', 'data-need': item.key },
     h('span', { className: 'ico-tile' }, icon(SOURCE_ICON[item.sourceType] || 'i-doc', 16)),
     h('div', { className: 'row-main' },
       h('div', { className: 'row-top' },
