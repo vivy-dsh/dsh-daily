@@ -2,7 +2,7 @@
 
 DIVA 的「日常」工作台，外加一个跑在后台的「个人助手」。
 
-- 左栏连接 Superagent 主会话；右栏是 Today、工作、生活、关于她四个页签（2026-12-10 信息架构：任务整页压成窄栏搬进「关于她」，悄悄话只剩指路；2026-12-11 生活页接上目标 / 持久化 / 待办，日记仍占位）。
+- 左栏连接 Superagent 主会话；右栏是 Today、工作、生活、关于她四个页签（2026-12-10 信息架构：任务整页压成窄栏搬进「关于她」，悄悄话只剩指路；2026-12-11 生活页接上目标 / 持久化 / 待办，2026-12-22 补提醒，日记按天分卡）。
 - 「个人助手」是 VIVY工具 里的第二个入口：面板管配置，也管悄悄话（消息流、依据、接受/忽略、写作规则、最近处理）；后台按间隔只读扫四类数据源（tickets / proposals / schedules / goals），把「需要注意的事」写进 `$DSH_HOME/daily/<YYYY-MM-DD>.json`，Today 页最上面读它。
 - 一期不调模型：没有摘要、没有「想了解」。面板上的每日简报设置先存着，二期才接。
 
@@ -10,11 +10,10 @@ DIVA 的「日常」工作台，外加一个跑在后台的「个人助手」。
 
 ## 开发者模式
 
-默认关闭（陪伴模式）时，`dsh-superagent-reset` 写下的 `<html data-diva-developer-mode="off">`
-让日常隐藏「工作」页签与「关于她 › 任务」栏（默认落到悄悄话）；Today 的「需要注意」过滤
-工作类 attention 与 `domain: work` 的待办。宿主 `job.js` 的 `scan` 同时不再采集
-tickets / proposals / schedules / goals；个人简报 worker（公开搜索）继续运行。打开后恢复。
-设计见 [`docs/companion-developer-mode.md`](../../docs/companion-developer-mode.md)。
+2026-12-17 起，`<html data-diva-developer-mode="off">` 不再让日常隐藏「工作」页签或
+「关于她 › 任务」栏，也不过滤 Today 的工作类 attention 与 `domain: work` 待办；宿主
+`job.js` 的 `scan` 照常采集 tickets / proposals / schedules / goals。开关只保留
+项目指引闸门，设计见 [`docs/companion-developer-mode.md`](../../docs/companion-developer-mode.md)。
 
 ## 当前行为
 
@@ -24,12 +23,13 @@ tickets / proposals / schedules / goals；个人简报 worker（公开搜索）�
 - 日期条可前后翻日；月历（「日程概括与历史回溯」）能按月、按年前后翻阅任意年月（`‹‹ ‹ 月份 › ››`，相邻月的灰格也可点），选中某日就把它提升成 Today 的当前日期；「更早的记录」只带最近 14 天，展开后另有一行「翻月历看更早的日期」。
 - Today 最上面是「需要注意」「想了解」两区，数据来自个人助手产物；三态分明：没跑过 / 跑了没东西 / 跑挂了。
 - 关于她 › 任务接个人助手宿主半边（`/dsh-assistant/api/state` 的 `schedules`，详见[关于她：任务与为你推荐](#关于她任务与为你推荐)）；没有数据时是安静空态。不会提供演示天气、推荐或虚构任务。
-- 关于她 › 悄悄话 2026-12-10 起只剩一句指路：内容整页在「个人助手」（详见[悄悄话搬到个人助手](#悄悄话搬到个人助手2026-12-10)）；日记还没有数据源，只做占位。
-- 生活页 2026-12-11 实装：想法列表（生活目标 + 「其他想法」）→ 想法详情「持久化 / 待办」两段；数据走 `/dsh-assistant/api/state` 的 goals / persists / todos，按 `domain: 'life'` 分组，不另开一套存储。
+- 关于她 › 悄悄话 2026-12-10 起只剩一句指路：内容整页在「个人助手」（详见[悄悄话搬到个人助手](#悄悄话搬到个人助手2026-12-10)）；日记读 `$DSH_HOME/daily/diary/<日期>.json`，最近 30 天按日期倒序，一天一张卡、日期写在卡头。
+- 生活页 2026-12-11 实装，2026-12-22 补提醒：想法列表（生活目标 + 「其他想法」）→ 想法详情「持久化 / 待办 / 提醒」三段；数据走 `/dsh-assistant/api/state` 的 goals / persists / todos / schedules，按 `domain: 'life'` 分组，不另开一套存储。提醒段只读列出挂在该目标下的 `kind:'reminder'` 安排，增删改仍在「关于她 › 任务」。
 - 工作页是「每个目标一块看板」：顶部胶囊切目标（epic），看板默认四列「待办 / 进行中 / 持久化 / 已完成」（story），支持看板 / 卡片两种视图、添加分区、加/改/移/删卡片、从页面新建目标；聊天里也能用 `daily_board` 工具做同一套动作。看板文件只存布局（`$DSH_HOME/daily/boards/<goalId>.json`），卡片在个人助手的待办 / 持久化库里，与目标引擎分开（详见[工作页与看板](#工作页与看板)）。
+- 2026-12-22 起按目标域分页：工作页只显示 `domain:'work'`（或旧记录无 domain）的目标，生活页只显示 life；任务详情的「关联目标」按目标域跳到工作页或生活页。生活目标的提醒挂在该目标下，在生活页想法详情只读列出（管理仍在任务页）。
 - 2026-12-12 起工作页按项目管：卡片带 `lane`（要你 / 待批 / agent 自己办）、`priority`（高 / 普通 / 低）、`dueAt`；卡面直接画徽章，编辑器能改三样。Today「需要注意」最多展开 6 条待办（其余留在工作页并照实报数），审批项的「同意开工」转 doing + agent，不把卡标成做完；工作页卡片另有「放下这条」（dismiss，档案保留）与「删除卡片」两条不同的路。
 - 2026-12-13 起工作页的排版：卡片编辑器进**遮罩层独立卡片**（不再挤在 230px 列里，点遮罩/Esc/× 回原卡）；左栏对话与右栏台账之间**可拖 7px 分隔条**（双击回 50/50，比例存 `dl.split.ratio`，≤760 单列隐藏）；看板字号整体收小一档；底部**横向滚动条常驻**，看板高度固定在台账内，列区自己纵向滚。
-- 2026-12-13 起左栏的对话**不再丢字**：草稿按会话 id 存本地（`dsh-daily/draft/<sessionId>`，20k 字上限），发送成功才删；切面板、刷新、宿主重启之后回到输入框，并有一行「上一条没发出去的话放回来了，接着写就行」。认到的主会话钉在 `dsh-daily/master`：会话列表按最近活动重排、或磁盘上那条同名的旧 orchestrator 冒出来时，左栏不会被换到另一条会话上。主面板选择存 `dsh-daily/panel`：DSH 把它退回会话页（刷新 / 热重载 / 宿主重启）之后，自动接回上次的「日常」或「个人助手」；主人已经选了别的会话或面板就不抢。
+- 2026-12-13 起左栏的对话**不再丢字**：草稿按会话 id 存本地（`dsh-daily/draft/<sessionId>`，20k 字上限），发送成功才删；切面板、刷新、宿主重启之后回到输入框，并有一行「上一条没发出去的话放回来了，接着写就行」。认到的主会话钉在 `dsh-daily/master`：会话列表按最近活动重排、或磁盘上那条同名的旧 orchestrator 冒出来时，左栏不会被换到另一条会话上。主面板选择记在当前标签页的 `sessionStorage['dsh-daily/panel']`（`daily` / `assistant`，切去会话页或别的面板就删）：刷新 / 热重载 / 宿主重启把主面板退回会话页后，只有当前确实停在会话页且记忆还在时才接回上次的「日常」或「个人助手」；已经选了别的会话或面板就不抢。热重载卸下自己面板造成的空档不算主人离开，仍会接回。旧的设备级 `localStorage['dsh-daily/panel']` 不再读取，升级后在当前标签页第一次加载从 DSH 默认（会话页）开始。
 - 页面里的 genui 子集用于展示；卡片按钮只把一句话填进左栏输入框（`dlUiPick`），不调用宿主动作。
 
 ## 关于她：任务与为你推荐
@@ -60,7 +60,7 @@ tickets / proposals / schedules / goals；个人简报 worker（公开搜索）�
 - 归列规则（宿主 `board-tool.js` 与页面 `client.js` 各一份，改一处要同时改另一处）：条目带 `column` 且这列还在就认它，否则按状态落默认列（`done`→已完成、`doing`→进行中、其余→待办）；**持久化一律进「持久化」列**。看板没有「持久化」分区时，页脚照实写「有 N 条长期条目没处放」，不假装它们不存在。
 - 「＋ 添加分区」追加自定义列（`kind: custom`）；可重命名；空的自定义列可删除，非空列与最后一列拒绝删除。上限 12 列。
 - 「＋ 新目标」弹窗收「目标（原话）」+「完成条件（一行一条）」；至少一条条件（契约 §5），创建后自动选中新目标的看板。目标本身仍落 `$DSH_HOME/assistant/goals.json`；聊天里的 `daily_board goal_create` 走同一条 `assistantWork.upsert`。
-- 卡片形状两样：待办是「标题 + 可选备注（≤1000 字）」，持久化是「标题 + 到点要它做什么」（`instruction`，必填——它要自己醒，得知道醒来做什么）。拖拽与「← 移列 / 移列 →」两条路都能挪待办，键盘/触屏不依赖拖放；**持久化不挪列**（拖拽同样关掉），要收起来用编辑器里的「收起这条」。
+- 卡片形状两样：待办是「标题 + 可选备注（≤1000 字）」，持久化是「标题 + 到点要它做什么」（`instruction`，必填——它要自己醒，得知道醒来做什么）。拖拽与「← 移列 / 移列 →」两条路都能挪待办，键盘/触屏不依赖拖放；**持久化不挪列**（拖拽同样关掉），卡面除「长期」外按库状态标「进行中 / 已暂停」，编辑器副标题同步显示状态（paused 的卡仍留在看板，closed 才隐藏）。编辑器底栏有按状态切换的「暂停 / 恢复」（active ↔ paused，走 `/persists` 的 `pause` / `resume` 动作；立即生效，未保存的标题 / 指令不丢）；要收起来用「收起这条」。
 - 列在窄面板里放不下时，列区左右各有一枚常显滚动把手；看板底部常驻一句「卡片进『已完成』只代表这张卡做完；目标完成仍要在『目标详情』里逐条勾满成功条件」。
 - 保存是整板 CAS：`POST /dsh-daily/api/boards {goalId, expectedVersion, columns}`，body 里的 `columns` **只带列的身份**（`{id,title,kind,cards:[]}`）；撞版本回 409，页面提示后重读。看板读不到时摆失败块 + 重试，不摆空四列。
 - 工作页不再展示「工单 / 执行 · 回执」占位：单目标的最近运行与关联安排在「目标详情」里。
@@ -98,19 +98,20 @@ tickets / proposals / schedules / goals；个人简报 worker（公开搜索）�
 
 - **页签**：Today / 工作 / 生活 / 关于她。任务与悄悄话不再各占页签；工作页「打开任务页」现在跳到「关于她」并对准那条安排。
 - **关于她**：`.about-hero` 是一条独立档案带——80px 圆形头像位（内联 SVG 笑脸，`role="img"` `aria-label="默认头像：笑脸"`）+ 名字 `Diva`，名字下面一排选择器（`.segmented.about-switch`，三项固定 **悄悄话 → 任务 → 日记**），下方一条发丝线与内容隔开。下面 `.about-body` 同一位置只开一栏：三块常驻、非当前块 `hidden`（切栏不重建组件，任务不重跑读取）；默认开「任务」（`ABOUT_DEFAULT`，三栏里唯一有真数据的那栏）。`data-about` 是栏的稳定钩子，`about-tab-*` ↔ `about-col-*` 是 tablist / tabpanel 的配对。
-  - 悄悄话 / 日记：没有数据源，虚线卡里一个「占位」徽标 + 一句真话（`ABOUT_WHISPER_TEXT` / `ABOUT_DIARY_TEXT`），不取数、不编内容。
+  - 悄悄话：没有数据源，虚线卡里一个「占位」徽标 + 一句真话（`ABOUT_WHISPER_TEXT`），不取数、不编内容。
+  - 日记：读 `$DSH_HOME/daily/diary/<日期>.json`（最近 30 天，日期倒序）**一天一张卡**：卡头是当天日期，正文只属于那一天；正文里重复的 `[日期]` 前缀剥掉。没有日记时是「还没有日记。」空态。
   - 任务：真数据，`TasksView compact`，见上一节。窄栏里整张卡就是详情入口，不再单独占一行「详情」键；删除键靠右、常态就是危险色。
   - 从工作页点任务卡「详情」跳进来时带着 `focus.tab === 'task'`，`AboutView` 自己把选择器切到「任务」——不然会落在看不见详情的那一栏。
-- **生活**：`LifeView`，两级——想法列表（`domain: 'life'` 的目标 + 「其他想法」兜底分组，点一条进详情）→ 详情里 `.sec-group` 两段，顺序固定 **持久化 → 待办**。持久化行写策略一句话、下次唤醒（没有排期就写「未排期」）、上次运行；待办行可「勾掉」（POST `complete`，不删档案）。数据走 `/dsh-assistant/api/state`，读取中与读不到各有自己的脸。
-- **没接的**（历史任务编号 DV-UI-037，见 `docs/TODOLIST.md`）：日记数据源、悄悄话栏内容、头像 / 名字从 Laputa 人格读。生活两段已接真实数据（DV-LIFE-001/002）；唤醒器仍留阶段四，持久化的「下次唤醒」目前只是它自己写的意向，没有排期就显示「未排期」。
-- 纯客户端改动：**Ctrl+F5 即生效，不需要重启宿主**。
+- **生活**：`LifeView`，两级——想法列表（`domain: 'life'` 的目标 + 「其他想法」兜底分组，点一条进详情）→ 详情里 `.sec-group` 三段，顺序固定 **持久化 → 待办 → 提醒**。持久化行写策略一句话、下次唤醒（没有排期就写「未排期」）、上次运行；待办行可「勾掉」（POST `complete`，不删档案）；提醒行写规则、下次运行与状态（只读）。生活条目挂到不存在或非生活目标下时归「其他想法」，不消失。数据走 `/dsh-assistant/api/state`，读取中与读不到各有自己的脸。
+- **没接的**（历史任务编号 DV-UI-037，见 `docs/TODOLIST.md`）：悄悄话栏内容、头像 / 名字从 Laputa 人格读。生活三段已接真实数据（DV-LIFE-001/002 + 2026-12-22 提醒）；active 的持久化会建 routine 安排并回写 `scheduleId` / `nextWakeAt`，排不上写 `scheduleError`，页面照实显示。
+- 纯客户端改动（2026-12-10 那一轮）：**Ctrl+F5 即生效，不需要重启宿主**。2026-12-22 这轮同时改了宿主（`GoalRecord` / 工具）与客户端，需要重启宿主 + Ctrl+F5。
 
 ## 前端样式与页签
 
 - 整套视觉由 `.dl` 根上的 CSS 变量驱动，token 定义在 `client.js` 的 `APP_CSS` 顶部：`--dl-*` 与母版那套 `--bg/--surface/--accent…` 一起桥接到宿主的 `--dsw-alias-*`（亮色与深色各一套，兜底值就是 diva 的取值），正文标尺 `--dl-fs-body: 14.5px`，行高 1.62。diva 皮肤下设一层专属：品牌字（`--diva-letter` + `--diva-gradient`）、画布水彩（`--diva-watercolor`）、大表面的手绘边（`--diva-wobble-card` / `--diva-rule-soft` / `--diva-lede`）。换皮肤时这一层整层不生效，退回通用外观。设计与映射表见 `docs/daily-skin-alignment.md`。
 - 深色不另写一套主题，用 `body[data-ds-dark-theme] .dl{…}`（`client.js:636`）覆写同一组变量。
 - 页面组件类：`.dl-btn--accent/--secondary/--ghost/--danger/--compact`、`.dl-kbd`、`.dl-switch`、`.dl-sec`、`.dl-tab-count`、`.dl-dialog` 家族、`.dl-toasts` 家族。内部组件 `Dialog`/`ToastHost`/`pushToast`/`Segmented`（`client.js:677-744`）已定义，尚无调用点。
-- 右栏页签按 `TABS`（`client.js` 里四个键）渲染为四个：Today、工作、生活、关于她；生活与关于她里的悄悄话 / 日记是占位（`ABOUT_*_TEXT`），不取数；关于她是「头像 + 名字 + 一排选择器」，一次只开一栏、默认「任务」，里面的任务是 `TasksView compact`，取数走 `/dsh-assistant/api/state`。
+- 右栏页签按 `TABS`（`client.js` 里四个键）渲染为四个：Today、工作、生活、关于她；生活与关于她里的悄悄话是占位（`ABOUT_*_TEXT`），日记读 `daily/diary`；关于她是「头像 + 名字 + 一排选择器」，一次只开一栏、默认「任务」，里面的任务是 `TasksView compact`，取数走 `/dsh-assistant/api/state`。
 - 宽度 ≤680 时 `.dl-app[data-pane]` 切单栏：`chat` 只显示左栏、`ctx` 只显示右栏（`client.js:627-629`）。
 
 ## 今日卡文件
@@ -143,6 +144,19 @@ tickets / proposals / schedules / goals；个人简报 worker（公开搜索）�
 - 失败：抓不到/抽不出正文 → 只保留标题、来源与原文链接（如上）；翻译失败 → 保留原文正文；两种情况都只影响各自那张卡，warnings 分别记「新闻正文 · N 条原文抓取失败，已只保留标题和原文链接」与「新闻正文 · N 条原文翻译失败，已显示原文」。
 - 抓取先走宿主 `web` 服务（由 profile 的 web fetch 提供器决定），失败才由插件直连兜底；直连不读凭据、只跟 http(s) 与 HTML/文本类型。所以改完**必须重启宿主**，只刷新页面不够。
 - 今天已经显示过的旧卡不会原地变成正文：7 天去重里已有的 story 不会被重新抓取；要立刻看新卡，清掉 `daily/news/seen.json` 里对应的 key 再点「生成简报」，或者等下一批新 story。
+- Today 的「每日新闻」与「想了解」共用一套状态：今天自己的分区文件优先；今天还没有写时，`/today` 另带 `fallback`（更早最近一期，有日期）给右栏先垫着，栏内标「今天还没更新，先看 X 的…」，不冒充今天；今天连上一期都没有时写「今天还没有更新。」。只有 `schedule.running`（宿主 `job.status().digest.running`）为真才显示「正在生成中…」、计数「生成中」；今天这一栏始终给出 `schedule.nextAt`（下一次自动生成时间，由 `nextDigestAt` 算；没开 / 暂停 / 已跑过当天分别显示关闭、暂停或下一次）；停在 Today（且日期是今天）时前端按它排自动拉取：真在生成中每 15 秒问一次，等下一次自动更新则到点后 5 秒问一次，别的页签 / 历史日期 / 关闭或暂停都不打扰。当天生成失败（`digest-state.lastError` 经 `/today` 的 `brief.digestError` 传入）→ 显示失败原因并提示点「生成简报」，计数「失败」；有文件但 0 条 → 「今天没有值得看的新闻」/「桌面上还没有可了解的东西」，计数「0」；历史日期不拿上一期垫、不报下一次更新时间，没有文件仍写「这一天没有新闻记录」/「这一天没有想了解记录」，计数「—」，不写「未接入」「还没有新闻抓取通道」「推荐通道还没接上」。
+
+## 个性化画像与副手全链路（2026-12-20 起，v0.2.0 更新）
+
+- **单一复用无痕副手会话（`worker-daily-deputy` / `dsh-daily-deputy`）**：内置 `compaction-basic` 自动压缩，不带 Laputa 人格、不注入 ActMem/MemPalace、不写记忆卡，也不被 `recentConversationsForDate` 对话采集回灌（排除 `subagent`/`worker`/`dream`、`worker-*`/`dream-*` 及 `agentPreset === 'dsh-daily-deputy'`）。
+- **统一接管「需要注意」**：副手服务（`dailyDeputy`）统一处理「需要注意」筛选（含未来 `email`/`mail`/`calendar` 等外部消息经 `inbox` 直达 `daily/<date>.json` / `today` 视图 `attention` 分区，通过 `writeBriefAttention` 单分区串行写不覆盖 `digest`）。
+- **`dsh-daily` 精简职责**：`index.js` 移除冗余的第二套 `attentionWorker` `llm.stream` 接线（改传 `deputy: () => scope.get('dailyDeputy')`），仅保留纯采集 + 每日简报 + 未挂载副手时的静默零模型规则兜底。
+- **`daily/facts.json` 三层结构**：
+  - `facts[]`：副手沉淀的观察底座（每条带 `id`、`statement`、`evidence[]`）；
+  - `profile`：结构化用户画像（`who`、`role`、`industry`、`currentInterests[]`、`longTermInterests[]`、`avoid[]`），逐字段/逐项带 `source: 'user' | 'deputy'`；用户编辑后的字段或移除的 `deputy` 项记录在 `daily/facts-feedback.json` 的 `profileDismissed` 里，副手不再覆盖或重新塞回；
+  - `summary`：副手生成的给人类看的第一人称随笔（保留 `\n\n` 多段落），仅用于展示，不直接拼进新闻提示词。
+- **画像接口**：`GET /dsh-daily/api/profile` 返回 `{ ok, profile, active, expired }`；`PUT /dsh-daily/api/profile` 校验后原子写回（非法回 400 + `problems`），沿用本机 host / 同源 / `connection.requestRejection` 校验。
+- **副手配套开关**：`dsh-daily-watch` 提供 `POST /dsh-daily-watch/api/refresh-essay` 手动刷新随笔；配置 `deepen.preReadDesktop`（默认关闭）控制是否在桌面候选分类前预读文本（摘录不落盘）。
 
 ## 每日简报 agent（2026-12-17 起）
 

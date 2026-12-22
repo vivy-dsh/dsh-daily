@@ -87,6 +87,7 @@ export async function enqueueInbox(root, { date, items } = {}) {
       id: 'inbox_' + hashRef(ref + '|' + date),
       source: clip(raw.source, 40) || 'unknown',
       ref,
+      ...(typeof raw.subject === 'string' && raw.subject.trim() !== '' ? { subject: clip(raw.subject, 300) } : {}),
       at: typeof raw.at === 'string' && Number.isFinite(Date.parse(raw.at)) ? raw.at : new Date(now).toISOString(),
       title: clip(raw.title, 200),
       text: clip(raw.text, 600),

@@ -20,6 +20,7 @@
     "facts.js",
     "diary.js",
     "desktop-source.js",
+    "desktop-probe.js",
     "conversation-source.js",
     "briefing-worker.js",
     "article.js",

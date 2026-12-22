@@ -16,17 +16,39 @@ import { enqueueInbox } from './inbox.js'
 
 /** 最近多少天的日记可以进 inbox。 */
 export const DIARY_DAYS = 7
-/** 昨天对话摘录最多入队多少条（取最近的）。 */
-export const MAX_CONVERSATION_LINES = 12
+/** 对话摘录最多入队多少条（取最近的）。 */
+export const MAX_CONVERSATION_LINES = 36
+/** 对话补拉最多回溯多少天。 */
+export const CONVERSATION_CATCHUP_DAYS = 14
 /** 太短的不算素材（「继续」「好」这类）。 */
 const MIN_LINE_LENGTH = 6
 /** 寒暄 / 确认 / 收尾：没有信息量，不入队。 */
 const TRIVIAL_LINE = /^(继续|你好|您好|好|好的|嗯|嗯嗯|是的|对|谢谢|感谢|辛苦|收到|明白|可以|行|thanks|thank you|ok|okay|hi|hello|yes|no|test)[。.!！?？\s]*$/i
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/
 
 const clip = (value, max) => (typeof value === 'string' ? value.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, max) : '')
 
 function statePath(root) {
   return join(root, 'daily', 'conversation-state.json')
+}
+
+function addDays(isoDate, delta) {
+  return new Date(Date.parse(isoDate + 'T00:00:00Z') + delta * 86_400_000).toISOString().slice(0, 10)
+}
+
+/** 计算需要补拉的日期列表（升序，不含今天，最多回溯 CONVERSATION_CATCHUP_DAYS 天）。 */
+export function datesToCatchUp(lastDate, yesterday, today) {
+  if (!lastDate) return [yesterday]
+  if (lastDate >= yesterday) return []
+  const floor = addDays(today, -CONVERSATION_CATCHUP_DAYS)
+  let cursor = addDays(lastDate, 1)
+  if (cursor < floor) cursor = floor
+  const dates = []
+  for (let i = 0; i < CONVERSATION_CATCHUP_DAYS && cursor <= yesterday; i += 1) {
+    dates.push(cursor)
+    cursor = addDays(cursor, 1)
+  }
+  return dates
 }
 
 /** 稳定短 hash（FNV-1a）：同一句对话 ref 稳定。 */
@@ -40,25 +62,41 @@ function hashText(value) {
   return hash.toString(16).padStart(8, '0')
 }
 
-/** 过滤真人对话摘录：去空白、去太短/寒暄、取最近的若干条。 */
+/** 过滤真人对话摘录：去空白、去太短/寒暄、取最近的若干条；兼容纯字符串与 `{ text, context?, at? }`。 */
 export function filterConversationLines(lines) {
-  return (Array.isArray(lines) ? lines : [])
-    .map(line => (typeof line === 'string' ? line.replace(/\s+/g, ' ').trim() : ''))
-    .filter(line => line.length >= MIN_LINE_LENGTH && !TRIVIAL_LINE.test(line))
-    .slice(-MAX_CONVERSATION_LINES)
+  const result = []
+  for (const element of Array.isArray(lines) ? lines : []) {
+    if (typeof element === 'string') {
+      const text = element.replace(/\s+/g, ' ').trim()
+      if (text.length >= MIN_LINE_LENGTH && !TRIVIAL_LINE.test(text)) result.push(text)
+    } else if (element !== null && typeof element === 'object') {
+      const text = String(element.text ?? '').replace(/\s+/g, ' ').trim()
+      if (text.length < MIN_LINE_LENGTH || TRIVIAL_LINE.test(text)) continue
+      const context = typeof element.context === 'string' ? clip(element.context, 200) : ''
+      const at = typeof element.at === 'string' && element.at !== '' ? element.at.slice(0, 40) : ''
+      result.push({
+        text,
+        ...(context !== '' ? { context } : {}),
+        ...(at !== '' ? { at } : {}),
+      })
+    }
+  }
+  return result.slice(-MAX_CONVERSATION_LINES)
 }
 
 /**
- * 把日记与昨天对话摘录入 inbox（当天）。`loadConversations` 只在还没拉过昨天对话时调用。
- * @param {{root: string, now?: number, timeZone?: string, loadConversations?: (() => Promise<string[]>|string[])|null}} input
+ * 把日记与对话摘录（按日游标补拉）入 inbox（当天）。
+ * @param {{root: string, now?: number, timeZone?: string, loadConversations?: ((date: string) => Promise<Array<string|{text:string,context?:string,at?:string}>>|Array<string|{text:string,context?:string,at?:string}>)|null}} input
  * @returns {Promise<{ok: true, added: number, duplicates: number, diaries: number, lines: number}>}
  */
 export async function observeConversation({ root, now = Date.now(), timeZone = 'Asia/Shanghai', loadConversations = null } = {}) {
   const today = localDate(now, timeZone)
   const yesterday = localDate(now - 86_400_000, timeZone)
   const floor = localDate(now - DIARY_DAYS * 86_400_000, timeZone)
-  const items = []
+  const diaryItems = []
   let diaries = 0
+  let added = 0
+  let duplicates = 0
 
   /* 1) 最近 7 天的日记：昨天的对话摘要，是提炼用户偏好最直接的素材。 */
   const entries = await listDiary(root, 30)
@@ -66,7 +104,7 @@ export async function observeConversation({ root, now = Date.now(), timeZone = '
     if (typeof entry?.date !== 'string' || entry.date < floor || entry.date > today) continue
     const text = clip(entry.text, 600)
     if (text === '') continue
-    items.push({
+    diaryItems.push({
       source: 'conversation',
       ref: 'diary:' + entry.date,
       at: typeof entry.at === 'string' && entry.at !== '' ? entry.at : new Date(now).toISOString(),
@@ -76,39 +114,52 @@ export async function observeConversation({ root, now = Date.now(), timeZone = '
     })
     diaries += 1
   }
+  if (diaryItems.length > 0) {
+    const res = await enqueueInbox(root, { date: today, items: diaryItems })
+    added += res.added
+    duplicates += res.duplicates
+  }
 
-  /* 2) 昨天真人的对话摘录：每个昨天只拉一次。 */
+  /* 2) 按日游标补拉真人的对话摘录：失败即停，不越过未成功日期推进游标。 */
   let lines = 0
   if (typeof loadConversations === 'function') {
     const saved = await readJsonFile(statePath(root), { version: 1, lastConversationDate: null })
-    const lastDate = saved !== null && typeof saved === 'object' && typeof saved.lastConversationDate === 'string' ? saved.lastConversationDate : null
-    if (lastDate !== yesterday) {
+    const rawLast = saved !== null && typeof saved === 'object' && typeof saved.lastConversationDate === 'string'
+      ? saved.lastConversationDate
+      : null
+    const lastDate = rawLast !== null && ISO_DATE.test(rawLast) ? rawLast : null
+    const targetDates = datesToCatchUp(lastDate, yesterday, today)
+    for (const targetDate of targetDates) {
       let raw = []
-      let loaded = true
       try {
-        raw = await loadConversations()
+        raw = await loadConversations(targetDate)
       } catch {
-        loaded = false
+        break
       }
-      if (loaded) {
-        const picked = filterConversationLines(raw)
-        for (const line of picked) {
-          items.push({
-            source: 'conversation',
-            ref: 'conversation:' + yesterday + ':' + hashText(line),
-            at: new Date(now).toISOString(),
-            title: '你昨天说过的话（' + yesterday + '）',
-            text: line.slice(0, 600),
-            meta: { kind: 'conversation', date: yesterday },
-          })
-        }
-        lines = picked.length
-        await writeJsonAtomic(statePath(root), { version: 1, lastConversationDate: yesterday })
+      const picked = filterConversationLines(raw)
+      const dayItems = []
+      for (const entry of picked) {
+        const text = typeof entry === 'string' ? entry : entry.text
+        const context = typeof entry === 'object' && entry !== null ? entry.context : undefined
+        const entryAt = typeof entry === 'object' && entry !== null ? entry.at : undefined
+        dayItems.push({
+          source: 'conversation',
+          ref: 'conversation:' + targetDate + ':' + hashText(text),
+          at: entryAt || new Date(now).toISOString(),
+          title: targetDate === yesterday ? '你昨天说过的话（' + targetDate + '）' : '你说过的话（' + targetDate + '）',
+          text: text.slice(0, 600),
+          meta: { kind: 'conversation', date: targetDate, ...(context ? { context } : {}) },
+        })
       }
+      if (dayItems.length > 0) {
+        const res = await enqueueInbox(root, { date: today, items: dayItems })
+        added += res.added
+        duplicates += res.duplicates
+      }
+      await writeJsonAtomic(statePath(root), { version: 1, lastConversationDate: targetDate })
+      lines += picked.length
     }
   }
 
-  if (items.length === 0) return { ok: true, added: 0, duplicates: 0, diaries, lines }
-  const result = await enqueueInbox(root, { date: today, items })
-  return { ok: true, added: result.added, duplicates: result.duplicates, diaries, lines }
+  return { ok: true, added, duplicates, diaries, lines }
 }

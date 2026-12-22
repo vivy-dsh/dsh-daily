@@ -32,7 +32,7 @@
  * @module dsh-daily
  */
 
-import { addIgnored, createJob, startDailyJob, localDate, readBrief, readConfig, writeConfig } from './job.js'
+import { addIgnored, createJob, startDailyJob, localDate, readBrief, readConfig, readIgnoredEntries, removeIgnored, writeConfig } from './job.js'
 import { readInbox, removeInbox } from './inbox.js'
 import { runBriefingWorker } from './briefing-worker.js'
 import { createDailyAgentRunner } from './agent-briefing.js'
@@ -40,7 +40,7 @@ import { fetchNewsPage } from './news-fetch.js'
 import { observeDesktop } from './desktop-source.js'
 import { observeConversation } from './conversation-source.js'
 import { listDiary, readDiary as readDailyDiary } from './diary.js'
-import { applyFactAction, readFacts, readFactsFeedback } from './facts.js'
+import { activeProfile, applyFactAction, readFacts, readFactsFeedback, readProfile, writeProfile } from './facts.js'
 import { collect } from './sources.js'
 import { createBackgroundSearch } from './background-search.js'
 import { MAX_BODY_BYTES as BOARD_MAX_BODY_BYTES, readBoard, saveBoard } from './board.js'
@@ -293,55 +293,85 @@ async function readDiary(root, date) {
   return latest[0] ?? null
 }
 
-/** 昨天的用户对话（只取 user/message 正文，去重音/工具输出），供日报总结；读不到就空。 */
-export async function recentConversations(scope, started, timeZone) {
+/** 从 user/message 或 assistant/message 的 event.data 提取纯文本。 */
+function extractMessageText(body) {
+  const candidates = [body?.content, body?.message?.content]
+  for (const content of candidates) {
+    let text = ''
+    if (Array.isArray(content)) {
+      text = content
+        .filter(block => block !== null && typeof block === 'object'
+          && (block.type === 'text' || block.kind === 'text') && typeof (block.text ?? block.content) === 'string')
+        .map(block => block.text ?? block.content).join('').trim()
+    } else if (typeof content === 'string') {
+      text = content.trim()
+    }
+    if (text !== '') return text
+  }
+  return ''
+}
+
+/** 指定日期的用户对话摘录（带上一句上下文），只取真人说的话；读不到就空。 */
+export async function recentConversationsForDate(scope, targetDate, timeZone) {
   try {
     const query = scope.get('sessionQuery')
     if (!query || typeof query.listSessions !== 'function' || typeof query.readSession !== 'function') return []
     const sessions = await query.listSessions()
-    const target = localDate(started - 86_400_000, timeZone)
-    const lines = []
+    const items = []
     for (const record of (Array.isArray(sessions) ? sessions : []).slice(0, 80)) {
       /* sessionQuery 的 SessionRecord 是 { header, live, persisted }：id 在 header 里，
          没有 lastActivityAt（那是会话控制器 summary 的字段）。不要再用 record.id。 */
       const header = record?.header
       const id = header?.id
-      if (typeof id !== 'string' || header?.origin === 'subagent') continue
+      if (
+        typeof id !== 'string'
+        || header?.origin === 'subagent'
+        || header?.origin === 'worker'
+        || header?.origin === 'dream'
+        || id.startsWith('worker-')
+        || id.startsWith('dream-')
+        || header?.agentPreset === 'dsh-daily-deputy'
+      ) continue
       let data
       try { data = await query.readSession(id) } catch { continue }
       const events = data?.events ?? []
+      let prevContext = ''
       for (const event of (Array.isArray(events) ? events : [])) {
-        if (event?.type !== 'user/message') continue
-        const stamp = Number(event?.time)
-        if (!Number.isFinite(stamp) || localDate(stamp, timeZone) !== target) continue
+        const type = event?.type
+        if (type !== 'user/message' && type !== 'assistant/message') continue
         const body = event?.data ?? {}
         /* 只留真人说的话：系统注入（runtime-context / time-context / skill-catalog /
            agent-instructions）和审批回执也写成 user/message，混进来会污染日报。 */
-        const sourceKind = typeof body?.source?.kind === 'string' ? body.source.kind : ''
-        if (sourceKind !== '' && sourceKind !== 'user') continue
-        const candidates = [body.content, body.message?.content]
-        let text = ''
-        for (const content of candidates) {
-          if (Array.isArray(content)) {
-            text = content
-              .filter(block => block !== null && typeof block === 'object'
-                && (block.type === 'text' || block.kind === 'text') && typeof (block.text ?? block.content) === 'string')
-              .map(block => block.text ?? block.content).join('').trim()
-          } else if (typeof content === 'string') {
-            text = content.trim()
-          }
-          if (text !== '') break
+        if (type === 'user/message') {
+          const sourceKind = typeof body?.source?.kind === 'string' ? body.source.kind : ''
+          if (sourceKind !== '' && sourceKind !== 'user') continue
         }
-        if (text === '') continue
-        lines.push(text.slice(0, 400))
-        if (lines.length >= 80) break
+        const text = extractMessageText(body)
+        if (type === 'user/message') {
+          const stamp = Number(event?.time)
+          if (Number.isFinite(stamp) && localDate(stamp, timeZone) === targetDate && text !== '') {
+            items.push({
+              text: text.slice(0, 400),
+              ...(prevContext !== '' ? { context: prevContext.slice(0, 200) } : {}),
+            })
+            if (items.length >= 80) break
+          }
+        }
+        if (text !== '') prevContext = text.slice(0, 200)
       }
-      if (lines.length >= 80) break
+      if (items.length >= 80) break
     }
-    return lines
+    return items
   } catch {
     return []
   }
+}
+
+/** 昨天的用户对话（只取 user/message 正文，去重音/工具输出），供日报总结；读不到就空。 */
+export async function recentConversations(scope, started, timeZone) {
+  const target = localDate(started - 86_400_000, timeZone)
+  const items = await recentConversationsForDate(scope, target, timeZone)
+  return items.map(item => item.text)
 }
 
 async function readSectionCards(root, date, channel) {
@@ -350,6 +380,38 @@ async function readSectionCards(root, date, channel) {
   const text = await readSmall(join(root, TODAY_DIR, basename(date) + '.' + channel + '.json'))
   if (text === null) return { present: false, cards: [] }
   return { present: true, cards: parseCards(text) }
+}
+
+/**
+ * 某天之前最近一期已保存的分区（新闻 / 想了解）。
+ * 只认 `today/<日期>.<channel>.json`：先按日期倒序找文件，再按既有读取路径解析；
+ * 文件在但 0 张也算一期，不跳到更早去拼内容。
+ * @returns {{date: string, cards: object[]}|null}
+ */
+async function readPreviousSection(root, date, channel) {
+  if (!DATE.test(date) || (channel !== 'news' && channel !== 'learn')) return null
+  const { readdir } = await import('node:fs/promises')
+  const { join } = await import('node:path')
+  let names
+  try {
+    names = await readdir(join(root, TODAY_DIR))
+  } catch {
+    return null
+  }
+  const suffix = '.' + channel + '.json'
+  const days = []
+  for (const name of names) {
+    if (!name.endsWith(suffix)) continue
+    const day = name.slice(0, -suffix.length)
+    if (!DATE.test(day) || day >= date) continue
+    days.push(day)
+  }
+  days.sort((left, right) => (left < right ? 1 : -1))
+  for (const day of days) {
+    const section = await readSectionCards(root, day, channel)
+    if (section.present) return { date: day, cards: section.cards }
+  }
+  return null
 }
 
 /**
@@ -483,8 +545,9 @@ export function apply(ctx) {
       root: () => home(),
       sources: { collect },
       worker: dailyAgents.worker,
-      /* 2026-12-18：需要注意 也改由 agent 挑（候选来自只读扫描 + 待办库）。 */
-      attentionWorker: dailyAgents.attentionWorker,
+      /* 2026-12-21：「需要注意」由可复用的无痕副手（dailyDeputy / worker-daily-deputy）统一接管；
+         未挂载副手时由 createJob 静默退回零模型规则扫描，不再走冗余的 attentionWorker。 */
+      deputy: () => scope.get('dailyDeputy'),
       origin: () => {
         try {
           return typeof server?.getOrigin === 'function' ? server.getOrigin() : null
@@ -513,7 +576,7 @@ export function apply(ctx) {
         try {
           await observeConversation({
             root, now, timeZone,
-            loadConversations: () => collectConversations(now, timeZone),
+            loadConversations: (targetDate) => recentConversationsForDate(scope, targetDate, timeZone),
           })
         } catch (error) {
           logger.warn('对话素材入 inbox 失败：' + String(error?.message ?? error))
@@ -543,7 +606,7 @@ export function apply(ctx) {
             const date = String(url.searchParams.get('date') ?? '')
             if (!DATE.test(date)) return failure(res, 400, 'date 要写成 YYYY-MM-DD')
             /* 三个都在同一天目录里读，互不阻塞；没有内容就是空，不当成错误刷日志。 */
-            const [cards, news, learn, diary, html, history, brief, status] = await Promise.all([
+            const [cards, news, learn, diary, html, history, brief, status, configInfo] = await Promise.all([
               readCards(root, date),
               readSectionCards(root, date, 'news'),
               readSectionCards(root, date, 'learn'),
@@ -552,20 +615,38 @@ export function apply(ctx) {
               listHistory(root, date),
               readBrief(root, date),
               job.status(),
+              readConfig(root),
             ])
+            const config = configInfo.config
             const digestDate = status.digest?.lastDigestAt
-              ? localDate(status.digest.lastDigestAt, (await readConfig(root)).config.timeZone)
+              ? localDate(status.digest.lastDigestAt, config.timeZone)
               : null
             const lastDigest = digestDate && digestDate < date && !brief?.digestRanAt
               ? await readBrief(root, digestDate) : null
             const digest = lastDigest?.digestRanAt
               ? { digest: lastDigest.digest, digestRanAt: lastDigest.digestRanAt }
               : {}
+            /* 今天这期还没写时，把更早最近一期一起交给右栏；右栏只在「今天」用。
+               路由不判断客户端本地日期，只做「缺这一天的分区 → 找上一期」这一件事。 */
+            const [previousNews, previousLearn] = await Promise.all([
+              news.present ? null : readPreviousSection(root, date, 'news'),
+              learn.present ? null : readPreviousSection(root, date, 'learn'),
+            ])
             send(res, 200, {
               ok: true, date, cards, news: news.cards, learn: learn.cards, diary,
               channels: { brief: cards.length, news: news.cards.length, learn: learn.cards.length },
               sections: { news: { present: news.present, count: news.cards.length }, learn: { present: learn.present, count: learn.cards.length } },
               html, history,
+              fallback: { news: previousNews, learn: previousLearn },
+              schedule: {
+                running: status.digest?.running === true,
+                nextAt: typeof status.digest?.nextAt === 'string' ? status.digest.nextAt : null,
+                at: config.digest.at,
+                days: config.digest.days,
+                timeZone: config.timeZone,
+                enabled: config.enabled === true,
+                paused: status.digest?.paused === true,
+              },
               brief: brief || lastDigest || status.digest?.lastError
                 ? { ...brief, ...digest, digestError: status.digest?.attemptDate === date ? status.digest.lastError : null }
                 : null,
@@ -631,6 +712,27 @@ export function apply(ctx) {
             return send(res, 200, result)
           }
 
+          if (url.pathname === API_PREFIX + '/profile' && req.method === 'GET') {
+            const profile = await readProfile(root)
+            const { active, expired } = activeProfile(profile)
+            send(res, 200, { ok: true, profile, active, expired })
+            return
+          }
+
+          if (url.pathname === API_PREFIX + '/profile' && req.method === 'PUT') {
+            let parsed
+            try {
+              parsed = JSON.parse(await readBody(req))
+            } catch (error) {
+              return failure(res, 400, `画像不是合法 JSON：${error?.message ?? error}`)
+            }
+            const saved = await writeProfile(root, parsed)
+            if (!saved.ok) return send(res, 400, { ok: false, problems: saved.problems })
+            logger.info('用户画像已保存，下次每日新闻与需要注意会使用')
+            send(res, 200, { ok: true, profile: saved.profile, active: saved.active, expired: saved.expired })
+            return
+          }
+
           if (url.pathname === API_PREFIX + '/inbox' && req.method === 'GET') {
             const date = String(url.searchParams.get('date') ?? '')
             if (date !== '' && !DATE.test(date)) return failure(res, 400, 'date 要写成 YYYY-MM-DD')
@@ -655,12 +757,43 @@ export function apply(ctx) {
           }
 
           if (url.pathname === API_PREFIX + '/ignore' && req.method === 'POST') {
-            let key
-            try { key = JSON.parse(await readBody(req))?.key }
+            let body
+            try { body = JSON.parse(await readBody(req)) }
             catch { return failure(res, 400, '请求体不是合法 JSON') }
+            const key = body?.key
             if (typeof key !== 'string' || key.trim() === '' || key.length > 160) return failure(res, 400, '无效的条目编号')
-            if (!await addIgnored(root, key)) return failure(res, 500, '忽略清单没写成')
+            try {
+              const added = await addIgnored(root, key, {
+                title: typeof body?.title === 'string' ? body.title : '',
+                body: typeof body?.body === 'string' ? body.body : '',
+                sourceType: typeof body?.sourceType === 'string' ? body.sourceType : '',
+              })
+              if (!added) return failure(res, 500, '忽略清单没写成')
+            } catch {
+              return failure(res, 500, '忽略清单没写成')
+            }
             return send(res, 200, { ok: true })
+          }
+
+          /* 「已忽略」入口：列出被忽略的条目（带标题/正文快照；旧清单从最近产物里找回），供恢复用。 */
+          if (url.pathname === API_PREFIX + '/ignored' && req.method === 'GET') {
+            try {
+              return send(res, 200, { ok: true, items: await readIgnoredEntries(root) })
+            } catch {
+              return failure(res, 500, '忽略清单读不到')
+            }
+          }
+
+          /* 从忽略清单里恢复一条：删 key 后 Today 的下一轮读取就会重新显示它。 */
+          if (url.pathname === API_PREFIX + '/unignore' && req.method === 'POST') {
+            let body
+            try { body = JSON.parse(await readBody(req)) }
+            catch { return failure(res, 400, '请求体不是合法 JSON') }
+            const key = body?.key
+            if (typeof key !== 'string' || key.trim() === '' || key.length > 160) return failure(res, 400, '无效的条目编号')
+            let removed = false
+            try { removed = await removeIgnored(root, key) } catch { return failure(res, 500, '忽略清单没写成') }
+            return send(res, 200, { ok: true, removed })
           }
 
           if (url.pathname === API_PREFIX + '/run' && req.method === 'POST') {

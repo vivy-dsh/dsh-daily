@@ -250,6 +250,68 @@ export function nextScanAt(config, state) {
   return last + config.attention.everyMinutes * 60_000
 }
 
+/** 本地日期加 N 天（只做公历运算，不碰时区）。 */
+function addDateDays(date, days) {
+  const [year, month, day] = date.split('-').map(Number)
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10)
+}
+
+/** 某地某天的 `HH:mm` 对应的绝对毫秒；落在夏令时缺口里的钟点返回 null。 */
+function localInstant(date, hhmm, timeZone) {
+  const [year, month, day] = date.split('-').map(Number)
+  const [hour, minute] = hhmm.split(':').map(Number)
+  const asUtc = Date.UTC(year, month - 1, day, hour, minute)
+  let ms = asUtc
+  for (let pass = 0; pass < 2; pass += 1) {
+    const parts = zoneParts(ms, timeZone)
+    const [shownYear, shownMonth, shownDay] = parts.date.split('-').map(Number)
+    const shownAsUtc = Date.UTC(shownYear, shownMonth - 1, shownDay, parts.hour, parts.minute)
+    ms += asUtc - shownAsUtc
+  }
+  const back = zoneParts(ms, timeZone)
+  return back.date === date && back.hour === hour && back.minute === minute ? ms : null
+}
+
+/**
+ * 下一次**自动**生成简报的毫秒时刻；没开 / 暂停 / 排不出时间时返回 null。
+ *
+ * 规则与 `digest()` 同源：今天已经 attempt 过就等下一天；`weekdays` 跳过周末；
+ * 到点且 `missed` 不是 `skip` 时返回 `now`（表示「已经到点、等下一拍」）。
+ * @param {object} config 归一化配置。
+ * @param {object} state `digest-state.json`（看 `attemptDate` / `paused`）。
+ * @param {number} [now] 毫秒。
+ * @returns {number|null}
+ */
+export function nextDigestAt(config, state, now = Date.now()) {
+  if (!config?.enabled || state?.paused === true) return null
+  const digest = config.digest ?? {}
+  const timeZone = config.timeZone
+  if (typeof timeZone !== 'string' || typeof digest.at !== 'string' || !HHMM.test(digest.at)) return null
+  const today = localDate(now, timeZone)
+  const clock = localClock(now, timeZone)
+  const allowed = (date) => {
+    if (digest.days !== 'weekdays') return true
+    const weekday = new Date(date + 'T00:00:00Z').getUTCDay()
+    return weekday !== 0 && weekday !== 6
+  }
+  if (state?.attemptDate !== today && allowed(today)) {
+    if (clock < digest.at) {
+      const at = localInstant(today, digest.at, timeZone)
+      if (at !== null) return at
+    } else if (digest.missed !== 'skip') {
+      /* 已过点、还没 attempt：这一拍就会补跑；nextAt 就是「马上」。 */
+      return now
+    }
+  }
+  for (let offset = 1; offset <= 8; offset += 1) {
+    const day = addDateDays(today, offset)
+    if (!allowed(day)) continue
+    const at = localInstant(day, digest.at, timeZone)
+    if (at !== null) return at
+  }
+  return null
+}
+
 /** `$DSH_HOME/daily`。 */
 export function dailyDir(root) {
   return join(root, 'daily')
@@ -489,17 +551,82 @@ export function ignoredPath(root) {
   return join(root, 'daily', 'ignored.json')
 }
 
+const MAX_IGNORED = 2000
+/** 同一份 ignored.json 的读改写串行队列（按文件路径）。 */
+const ignoredWriteQueues = new Map()
+
+/**
+ * 把针对同一份 ignored.json 的读改写排成一队。
+ * 2026-12-20 修：之前是裸的 read-modify-write，快速连点多张卡时并发 POST 互相覆盖，
+ * 甚至在 Windows 上并发 rename 同一目标报 EPERM，导致有的「忽略」没落盘、下次打开又出现。
+ * @param {string} root `$DSH_HOME`。
+ * @param {() => Promise<T>} task 队列里执行的任务。
+ * @returns {Promise<T>}
+ * @template T
+ */
+function queueIgnoredWrite(root, task) {
+  const path = ignoredPath(root)
+  const previous = ignoredWriteQueues.get(path) ?? Promise.resolve()
+  const run = previous.catch(() => {}).then(task)
+  const tracked = run.catch(() => {})
+  ignoredWriteQueues.set(path, tracked)
+  void tracked.then(() => {
+    if (ignoredWriteQueues.get(path) === tracked) ignoredWriteQueues.delete(path)
+  })
+  return run
+}
+
+function normalizeIgnoredEntries(raw) {
+  const keys = []
+  const seen = new Set()
+  for (const key of (isObject(raw) && Array.isArray(raw.keys) ? raw.keys : [])) {
+    if (typeof key !== 'string' || key === '' || key.length > 160 || seen.has(key)) continue
+    seen.add(key)
+    keys.push(key)
+  }
+  const items = {}
+  if (isObject(raw) && isObject(raw.items)) {
+    for (const [key, value] of Object.entries(raw.items)) {
+      if (!seen.has(key) || !isObject(value)) continue
+      const title = clip(value.title, 120)
+      const body = clip(value.body, 400)
+      const sourceType = clip(value.sourceType, 40)
+      items[key] = {
+        key,
+        ...(title !== '' ? { title } : {}),
+        ...(body !== '' ? { body } : {}),
+        ...(sourceType !== '' ? { sourceType } : {}),
+        ...(typeof value.at === 'string' && value.at !== '' ? { at: value.at.slice(0, 40) } : {}),
+      }
+    }
+  }
+  return { keys: keys.slice(-MAX_IGNORED), items }
+}
+
+async function readIgnoredState(root) {
+  return normalizeIgnoredEntries(await readJsonFile(ignoredPath(root), { version: 1, keys: [] }))
+}
+
+async function writeIgnoredState(root, keys, items) {
+  const kept = keys.slice(-MAX_IGNORED)
+  const keptSet = new Set(kept)
+  const nextItems = {}
+  for (const [key, value] of Object.entries(items)) if (keptSet.has(key)) nextItems[key] = value
+  await writeJsonAtomic(ignoredPath(root), {
+    version: 1,
+    keys: kept,
+    ...(Object.keys(nextItems).length > 0 ? { items: nextItems } : {}),
+    updatedAt: new Date().toISOString(),
+  })
+}
+
 /**
  * 读忽略清单。
  * @param {string} root `$DSH_HOME`。
  * @returns {Promise<Set<string>>} 被忽略的条目 key。
  */
 export async function readIgnored(root) {
-  const raw = await readJsonFile(ignoredPath(root), { version: 1, keys: [] })
-  const keys = isObject(raw) && Array.isArray(raw.keys)
-    ? raw.keys.filter((key) => typeof key === 'string' && key !== '')
-    : []
-  return new Set(keys.slice(-2000))
+  return new Set((await readIgnoredState(root)).keys)
 }
 
 /**
@@ -514,21 +641,123 @@ function isIgnoredKey(ignored, key) {
 }
 
 /**
- * 记一条忽略；同一个 key 不重复写。
+ * 记一条忽略；同一个 key 不重复写。可带 `{title, body, sourceType}` 快照，给「已忽略」入口展示与恢复用。
+ * 所有写操作经 queueIgnoredWrite 串行，连点多个「忽略」不会互相覆盖。
  * @param {string} root `$DSH_HOME`。
  * @param {string} key 条目 key（客户端原样送来，长度已校验）。
+ * @param {{title?: string, body?: string, sourceType?: string}|null} [meta] 可选的展示快照。
  * @returns {Promise<boolean>} 写成功为 true。
  */
-export async function addIgnored(root, key) {
+export async function addIgnored(root, key, meta = null) {
   if (typeof key !== 'string' || key === '' || key.length > 160) return false
-  const keys = await readIgnored(root)
-  keys.add(key)
-  await writeJsonAtomic(ignoredPath(root), {
-    version: 1,
-    keys: [...keys].slice(-2000),
-    updatedAt: new Date().toISOString(),
+  return queueIgnoredWrite(root, async () => {
+    const state = await readIgnoredState(root)
+    const keys = [...state.keys]
+    if (!keys.includes(key)) keys.push(key)
+    const items = { ...state.items }
+    if (isObject(meta)) {
+      const title = clip(meta.title, 120)
+      const body = clip(meta.body, 400)
+      const sourceType = clip(meta.sourceType, 40)
+      if (title !== '' || body !== '' || sourceType !== '') {
+        items[key] = {
+          key,
+          ...(title !== '' ? { title } : {}),
+          ...(body !== '' ? { body } : {}),
+          ...(sourceType !== '' ? { sourceType } : {}),
+          at: new Date().toISOString(),
+        }
+      }
+    }
+    await writeIgnoredState(root, keys, items)
+    return true
   })
-  return true
+}
+
+/**
+ * 从忽略清单里恢复一条：keys 与展示快照一起删掉；之后 readBrief 不再过滤，Today 会重新显示它。
+ * @param {string} root `$DSH_HOME`。
+ * @param {string} key 条目 key。
+ * @returns {Promise<boolean>} 原来在清单里并删掉为 true。
+ */
+export async function removeIgnored(root, key) {
+  if (typeof key !== 'string' || key === '' || key.length > 160) return false
+  return queueIgnoredWrite(root, async () => {
+    const state = await readIgnoredState(root)
+    if (!state.keys.includes(key)) return false
+    const keys = state.keys.filter(item => item !== key)
+    const items = { ...state.items }
+    delete items[key]
+    await writeIgnoredState(root, keys, items)
+    return true
+  })
+}
+
+/** 在最近的 today/daily 产物里找被忽略条目的标题/正文（旧清单只有 key，没有快照）。 */
+async function findIgnoredInBriefs(root, keys) {
+  const found = {}
+  if (keys.length === 0) return found
+  const { readdir } = await import('node:fs/promises')
+  const pending = new Set(keys)
+  for (const dirName of ['today', 'daily']) {
+    let names = []
+    try { names = await readdir(join(root, dirName)) } catch { continue }
+    const dates = names
+      .filter(name => /^\d{4}-\d{2}-\d{2}\.json$/.test(name))
+      .sort()
+      .reverse()
+      .slice(0, 30)
+    for (const name of dates) {
+      if (pending.size === 0) break
+      const raw = await readJsonFile(join(root, dirName, name), null)
+      if (!isObject(raw)) continue
+      const rows = [...(Array.isArray(raw.attention) ? raw.attention : []), ...(Array.isArray(raw.workerAttention) ? raw.workerAttention : [])]
+      for (const row of rows) {
+        if (!isObject(row) || typeof row.key !== 'string') continue
+        for (const key of [...pending]) {
+          if (row.key !== key && row.key !== 'attention:' + key && 'attention:' + row.key !== key) continue
+          const title = clip(row.title, 120)
+          const body = clip(typeof row.body === 'string' && row.body !== '' ? row.body : row.why, 400)
+          const sourceType = isObject(row.source) ? clip(row.source.type, 40) : ''
+          found[key] = {
+            title,
+            body,
+            sourceType,
+            date: name.slice(0, 10),
+          }
+          pending.delete(key)
+        }
+      }
+    }
+  }
+  return found
+}
+
+/**
+ * 「已忽略」入口：按忽略顺序返回条目（最近忽略的在最后）。有快照用快照；
+ * 旧清单只有 key 的，去最近 30 天的产物里找回标题/正文，找不到就只给 key。
+ * @param {string} root `$DSH_HOME`。
+ * @returns {Promise<Array<{key: string, title: string, body: string, sourceType: string, at?: string, date?: string}>>}
+ */
+export async function readIgnoredEntries(root) {
+  const state = await readIgnoredState(root)
+  const missing = state.keys.filter(key => (state.items[key]?.title ?? '') === '')
+  const found = await findIgnoredInBriefs(root, missing)
+  return state.keys.map((key) => {
+    const stored = state.items[key] ?? {}
+    const recovered = found[key] ?? {}
+    const title = (stored.title ?? '') || recovered.title || ''
+    const body = (stored.body ?? '') || recovered.body || ''
+    const sourceType = (stored.sourceType ?? '') || recovered.sourceType || ''
+    return {
+      key,
+      title,
+      body,
+      sourceType,
+      ...(typeof stored.at === 'string' && stored.at !== '' ? { at: stored.at } : {}),
+      ...(typeof recovered.date === 'string' && recovered.date !== '' ? { date: recovered.date } : {}),
+    }
+  })
 }
 
 /**
@@ -594,6 +823,17 @@ export async function readBrief(root, date) {
       digestStats: {
         web: Number.isFinite(Number(raw.digestStats.web)) ? Number(raw.digestStats.web) : 0,
         topics: Array.isArray(raw.digestStats.topics) ? raw.digestStats.topics.filter(topic => typeof topic === 'string').slice(0, 3).map(topic => clip(topic, 60)) : [],
+        ...(isObject(raw.digestStats.profile) && typeof raw.digestStats.profile.version === 'string' && raw.digestStats.profile.version !== '' ? {
+          profile: {
+            version: clip(raw.digestStats.profile.version, 40),
+            updatedAt: typeof raw.digestStats.profile.updatedAt === 'string' ? raw.digestStats.profile.updatedAt.slice(0, 40) : null,
+            counts: {
+              current: Number.isFinite(Number(raw.digestStats.profile.counts?.current)) ? Number(raw.digestStats.profile.counts.current) : 0,
+              longTerm: Number.isFinite(Number(raw.digestStats.profile.counts?.longTerm)) ? Number(raw.digestStats.profile.counts.longTerm) : 0,
+              avoid: Number.isFinite(Number(raw.digestStats.profile.counts?.avoid)) ? Number(raw.digestStats.profile.counts.avoid) : 0,
+            },
+          },
+        } : {}),
       },
     } : {}),
     warnings,
@@ -655,7 +895,96 @@ export function minutesOf(clock) {
  * @param {(message: string) => void} [options.log] 普通日志。
  * @param {(message: string) => void} [options.warn] 告警日志。
  */
-export function createJob({ root, sources, search, worker, attentionWorker, origin = () => null, now = () => Date.now(), log = () => {}, warn = () => {} }) {
+/** 同一份 today/<date>.json 的读改写串行队列（按归一化文件路径）。 */
+const briefQueues = new Map()
+
+function normalizeQueuePath(path) {
+  return String(path).replace(/\\/g, '/')
+}
+
+function serializeBriefWrite(path, fn) {
+  const key = normalizeQueuePath(path)
+  const prev = briefQueues.get(key) ?? Promise.resolve()
+  const next = prev.then(fn, fn)
+  const tracked = next.catch(() => {})
+  briefQueues.set(key, tracked)
+  void tracked.then(() => {
+    if (briefQueues.get(key) === tracked) briefQueues.delete(key)
+  })
+  return next
+}
+
+/**
+ * 原子更新某天 `today/<date>.json` 的 `attention` 分区：与 `job.updateBrief` 共用串行队列，
+ * 保留 `digest` / `digestRanAt` / `digestStats` / `workerAttention` / `workerWarnings` 等全部既有字段，
+ * 仅替换 `attention`（封顶 MAX_ITEMS）、`ranAt`、`trigger` 与去重合并后的 `warnings`（封顶 12）。
+ * @param {string} root `$DSH_HOME`。
+ * @param {string} date `YYYY-MM-DD`。
+ * @param {{attention?: Array<object>, warnings?: Array<object>, ranAt?: string, trigger?: string}} [options]
+ * @returns {Promise<object>}
+ */
+export async function writeBriefAttention(root, date, { attention = [], warnings = [], ranAt = new Date().toISOString(), trigger = 'deputy' } = {}) {
+  const path = briefPath(root, date)
+  return serializeBriefWrite(path, async () => {
+    const previous = await readJsonFile(path, {})
+    const prev = isObject(previous) ? previous : {}
+    const mergedWarnings = []
+    const seenWarnings = new Set()
+    for (const row of [...(Array.isArray(prev.warnings) ? prev.warnings : []), ...(Array.isArray(warnings) ? warnings : [])]) {
+      if (!isObject(row) || typeof row.source !== 'string' || typeof row.reason !== 'string') continue
+      const source = clip(row.source, 40)
+      const reason = clip(row.reason, 120)
+      const key = `${source}\u0000${reason}`
+      if (seenWarnings.has(key)) continue
+      seenWarnings.add(key)
+      mergedWarnings.push({ source, reason })
+      if (mergedWarnings.length >= 12) break
+    }
+    const brief = {
+      version: 1,
+      digest: [],
+      ...prev,
+      attention: (Array.isArray(attention) ? attention : []).slice(0, MAX_ITEMS),
+      ranAt,
+      trigger,
+      warnings: mergedWarnings,
+    }
+    await writeJsonAtomic(path, brief)
+    return brief
+  })
+}
+
+async function fallbackAttentionItems(dir, today, collectedItems, nowMs) {
+  if (Array.isArray(collectedItems) && collectedItems.length > 0) return collectedItems
+  const existing = await readBrief(dir, today)
+  if (Array.isArray(existing?.attention) && existing.attention.length > 0) {
+    return existing.attention
+  }
+  const cache = await readJsonFile(join(dailyDir(dir), 'attention-cache.json'), null)
+  if (Array.isArray(cache?.attention) && cache.attention.length > 0) {
+    return cache.attention
+  }
+  try {
+    const { readAssistantTodoCandidates } = await import('./agent-briefing.js')
+    const todos = await readAssistantTodoCandidates(dir, nowMs)
+    if (Array.isArray(todos) && todos.length > 0) {
+      return todos.slice(0, MAX_ITEMS).map(candidate => ({
+        key: 'attention:' + candidate.key,
+        title: candidate.title,
+        body: candidate.why,
+        why: candidate.why,
+        severity: candidate.severity,
+        source: candidate.source,
+        evidence: candidate.evidence,
+        ...(candidate.since ? { since: candidate.since } : {}),
+        ...(candidate.due ? { due: candidate.due } : {}),
+      }))
+    }
+  } catch { /* 待办保底读取失败时保持空数组 */ }
+  return []
+}
+
+export function createJob({ root, sources, search, worker, attentionWorker, deputy, origin = () => null, now = () => Date.now(), log = () => {}, warn = () => {} }) {
   let running = false
 
   const home = () => {
@@ -664,20 +993,17 @@ export function createJob({ root, sources, search, worker, attentionWorker, orig
   }
 
   let digestRunning = false
-  let writes = Promise.resolve()
   const digestStatePath = dir => join(dailyDir(dir), 'digest-state.json')
 
   function updateBrief(dir, date, update) {
     const path = briefPath(dir, date)
-    const commit = writes.then(async () => {
+    return serializeBriefWrite(path, async () => {
       const previous = await readJsonFile(path, {})
       const changes = typeof update === 'function' ? update(previous) : update
       const brief = { version: 1, attention: [], digest: [], warnings: [], ...previous, ...changes }
       await writeJsonAtomic(path, brief)
       return brief
     })
-    writes = commit.catch(() => {})
-    return commit
   }
 
   async function digest({ force = false } = {}) {
@@ -844,27 +1170,9 @@ export function createJob({ root, sources, search, worker, attentionWorker, orig
         now: startedAt,
         origin: origin(),
       })
-      /* 2026-12-18：需要注意改由 agent 挑。候选还是这次只读扫描 + 待办库；
-         agent 不可用/失败时退回规则扫描（collected.items），并在 warnings 里说明。 */
-      let attention = collected.items
-      let scanWarnings = [...collected.warnings]
-      if (typeof attentionWorker === 'function') {
-        try {
-          const reviewed = await attentionWorker({
-            collected, config: config.attention, timeZone: config.timeZone, now: startedAt, trigger, types,
-          })
-          if (reviewed !== null && reviewed !== undefined && Array.isArray(reviewed.attention)) {
-            attention = reviewed.attention
-            if (Array.isArray(reviewed.warnings)) scanWarnings = [...scanWarnings, ...reviewed.warnings]
-          } else {
-            scanWarnings.push({ source: '需要注意 agent', reason: '本轮不可用，沿用规则扫描' })
-          }
-        } catch (error) {
-          scanWarnings.push({ source: '需要注意 agent', reason: '本轮没跑成，沿用规则扫描：' + clip(String(error?.message ?? error), 120) })
-        }
-      }
       const today = localDate(startedAt, config.timeZone)
-      /* 第 3 步的 inbox 来源：工作域里值得副手看的四路；todo 已在工作看板，不重复灌 inbox。 */
+      /* 第 3 步的 inbox 来源：工作域里值得副手看的四路；todo 已在工作看板，不重复灌 inbox。
+         先入队再调副手/需要注意，确保副手这一轮能看到刚采集的工作项。 */
       try {
         const { enqueueInbox } = await import('./inbox.js')
         const watchSources = new Set(['tickets', 'proposals', 'schedules', 'goals'])
@@ -884,6 +1192,48 @@ export function createJob({ root, sources, search, worker, attentionWorker, orig
         })
       } catch (error) {
         warn('工作源写 inbox 失败：' + String(error?.message ?? error))
+      }
+      /* 2026-12-21：需要注意优先走 legacy attentionWorker（测试 mock），其次走副手 runNow，
+         都没有时静默退回零模型规则扫描（collected.items）。 */
+      let attention = collected.items
+      let scanWarnings = [...collected.warnings]
+      if (typeof attentionWorker === 'function') {
+        try {
+          const reviewed = await attentionWorker({
+            collected, config: config.attention, timeZone: config.timeZone, now: startedAt, trigger, types,
+          })
+          if (reviewed !== null && reviewed !== undefined && Array.isArray(reviewed.attention)) {
+            attention = reviewed.attention
+            if (Array.isArray(reviewed.warnings)) scanWarnings = [...scanWarnings, ...reviewed.warnings]
+          } else {
+            scanWarnings.push({ source: '需要注意 agent', reason: '本轮不可用，沿用规则扫描' })
+          }
+        } catch (error) {
+          scanWarnings.push({ source: '需要注意 agent', reason: '本轮没跑成，沿用规则扫描：' + clip(String(error?.message ?? error), 120) })
+        }
+      } else {
+        const deputySvc = typeof deputy === 'function' ? deputy() : deputy
+        if (typeof deputySvc?.runNow === 'function') {
+          try {
+            const res = await deputySvc.runNow({ trigger, collected, now: startedAt, timeZone: config.timeZone })
+            if (res?.ok === true && Array.isArray(res.attention)) {
+              attention = res.attention
+              if (Array.isArray(res.warnings)) scanWarnings = [...scanWarnings, ...res.warnings]
+            } else {
+              attention = await fallbackAttentionItems(dir, today, collected.items, startedAt)
+              if (collected.items.length > 0) {
+                scanWarnings.push({ source: '副手', reason: '本轮不可用，沿用规则扫描' })
+              } else if (typeof res?.attentionError === 'string' && res.attentionError !== '') {
+                scanWarnings.push({ source: '副手', reason: '本轮未刷新（' + clip(res.attentionError, 80) + '），已保留已有提醒' })
+              } else {
+                scanWarnings.push({ source: '副手', reason: '本轮不可用，已保留已有提醒' })
+              }
+            }
+          } catch (error) {
+            attention = await fallbackAttentionItems(dir, today, collected.items, startedAt)
+            scanWarnings.push({ source: '副手', reason: '本轮没跑成，沿用规则扫描：' + clip(String(error?.message ?? error), 120) })
+          }
+        }
       }
       const brief = await updateBrief(dir, today, {
         ranAt: new Date(startedAt).toISOString(),
@@ -949,6 +1299,8 @@ export function createJob({ root, sources, search, worker, attentionWorker, orig
     const { config, problems } = await readConfig(dir)
     const state = await readState(dir)
     const due = nextScanAt(config, state)
+    const digestState = await readJsonFile(digestStatePath(dir), {})
+    const nextDigest = nextDigestAt(config, digestState, now())
     return {
       ok: true,
       enabled: config.enabled,
@@ -960,7 +1312,11 @@ export function createJob({ root, sources, search, worker, attentionWorker, orig
       lastError: state.lastError,
       problems,
       running,
-      digest: { ...(await readJsonFile(digestStatePath(dir), {})), running: digestRunning },
+      digest: {
+        ...digestState,
+        running: digestRunning,
+        nextAt: nextDigest === null ? null : new Date(nextDigest).toISOString(),
+      },
     }
   }
 
