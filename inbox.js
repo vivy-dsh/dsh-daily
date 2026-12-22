@@ -10,10 +10,13 @@
  */
 import { join } from 'node:path'
 import { readJsonFile, writeJsonAtomic, localDate } from './job.js'
+import { createHomeQueue } from './home-queue.js'
 
 export const INBOX_DAYS = 14
 export const RECENT_DAYS = 7
 const DATE = /^\d{4}-\d{2}-\d{2}$/
+/* 同一 home 的入队/移除各自都是读-改-写；串行化，避免并发时互相覆盖。 */
+const serializeMutation = createHomeQueue()
 
 function inboxPath(root) { return join(root, 'daily', 'inbox.json') }
 function recentPath(root) { return join(root, 'daily', 'inbox-recent.json') }
@@ -21,8 +24,9 @@ const clip = (value, max = 400) => typeof value === 'string' ? value.replace(/[\
 const empty = () => ({ version: 1, days: {} })
 const emptyRecent = () => ({ version: 1, refs: {} })
 
-function dayOf(value) {
-  return { date: value, items: Array.isArray(value?.items) ? value.items : [] }
+function dayOf(value, date) {
+  /* inbox 的 date 字段曾被错误地存成前一天对象；按外层日期规范化，读取旧数据也兼容。 */
+  return { date, items: Array.isArray(value?.items) ? value.items : [] }
 }
 
 /** 读 inbox：date 为空返回整份；否则只返回那天的 items。 */
@@ -30,9 +34,11 @@ export async function readInbox(root, date) {
   const state = await readJsonFile(inboxPath(root), empty())
   const days = state !== null && typeof state === 'object' && state.days !== null && typeof state.days === 'object' ? state.days : {}
   if (typeof date === 'string' && DATE.test(date)) {
-    return { version: 1, date, items: dayOf(days[date]).items }
+    return { version: 1, date, items: dayOf(days[date], date).items }
   }
-  return { version: 1, days }
+  const normalized = {}
+  for (const [key, value] of Object.entries(days)) normalized[key] = dayOf(value, key)
+  return { version: 1, days: normalized }
 }
 
 /** 读近期移除的 ref（调试/自检用）。 */
@@ -46,7 +52,7 @@ function pruneDays(days, now) {
   const next = {}
   for (const [date, value] of Object.entries(days)) {
     if (!DATE.test(date)) continue
-    if (date >= cutoff) next[date] = dayOf(value)
+    if (date >= cutoff) next[date] = dayOf(value, date)
   }
   return next
 }
@@ -67,15 +73,21 @@ function pruneRecent(refs, now) {
  * @param {{date:string, items:Array<object>}} input
  * @returns {Promise<{ok:true, added:number, duplicates:number}>}
  */
-export async function enqueueInbox(root, { date, items } = {}) {
+export function enqueueInbox(root, { date, items } = {}) {
+  return serializeMutation(root, () => enqueueInboxUnlocked(root, { date, items }))
+}
+
+async function enqueueInboxUnlocked(root, { date, items } = {}) {
   if (!DATE.test(String(date ?? ''))) throw new Error('inbox date 要写成 YYYY-MM-DD')
   const now = Date.now()
   const state = await readJsonFile(inboxPath(root), empty())
   const days = pruneDays(state !== null && typeof state === 'object' && state.days !== null && typeof state.days === 'object' ? state.days : {}, now)
   const recent = pruneRecent(await readRecentInboxRefs(root), now)
   const activeRefs = new Set()
-  for (const value of Object.values(days)) for (const item of dayOf(value).items) if (typeof item.ref === 'string') activeRefs.add(item.ref)
-  const day = dayOf(days[date] ?? { date, items: [] })
+  for (const [dayKey, value] of Object.entries(days)) {
+    for (const item of dayOf(value, dayKey).items) if (typeof item.ref === 'string') activeRefs.add(item.ref)
+  }
+  const day = dayOf(days[date], date)
   let added = 0
   let duplicates = 0
   for (const raw of Array.isArray(items) ? items : []) {
@@ -108,11 +120,15 @@ export async function enqueueInbox(root, { date, items } = {}) {
  * @param {{date:string, id?:string, ref?:string, reason?:string}} input
  * @returns {Promise<{ok:true, removed:boolean}>}
  */
-export async function removeInbox(root, { date, id, ref, reason = 'processed' } = {}) {
+export function removeInbox(root, { date, id, ref, reason = 'processed' } = {}) {
+  return serializeMutation(root, () => removeInboxUnlocked(root, { date, id, ref, reason }))
+}
+
+async function removeInboxUnlocked(root, { date, id, ref, reason = 'processed' } = {}) {
   if (!DATE.test(String(date ?? ''))) throw new Error('inbox date 要写成 YYYY-MM-DD')
   const state = await readJsonFile(inboxPath(root), empty())
   const days = state !== null && typeof state === 'object' && state.days !== null && typeof state.days === 'object' ? state.days : {}
-  const day = dayOf(days[date] ?? { date, items: [] })
+  const day = dayOf(days[date], date)
   const index = day.items.findIndex(item => (typeof id === 'string' && item.id === id) || (typeof ref === 'string' && item.ref === ref))
   if (index < 0) return { ok: true, removed: false }
   const [removed] = day.items.splice(index, 1)
