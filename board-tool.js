@@ -464,6 +464,7 @@ export async function listGoals(root) {
   const goals = []
   for (const item of items) {
     if (typeof item?.id !== 'string' || !BOARD_ID.test(item.id)) continue
+    if (item.domain === 'life') continue /* 工作看板工具不把生活目标当工作目标列出；旧记录缺省算工作。 */
     goals.push({
       id: item.id,
       statement: typeof item.statement === 'string' ? item.statement : '',
